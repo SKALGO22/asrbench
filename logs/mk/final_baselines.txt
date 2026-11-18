@@ -1,0 +1,14 @@
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+[07:34:06] GPU NVIDIA RTX A6000 | torch 2.6.0+cu124 | nemo 3.0.0 -> results_a6000_final/rtxa6000/latency.jsonl
+OneLogger: Setting error_handling_strategy to DISABLE_QUIETLY_AND_REPORT_METRIC_ERROR for rank (rank=0) with OneLogger disabled. To override: explicitly set error_handling_strategy parameter.
+No exporters were provided. This means that no telemetry data will be collected.
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+[07:34:40] eou120m|70,1|fp16|none|b1|eager: wall p50 9982 us | gpu p50 9969 us | host p50 9975 us | p99 10197 us | eff 22 GB/s | build 0.3s
+[07:35:05] eou120m|70,1|fp16|none|b1|cudagraph: wall p50 2298 us | gpu p50 2290 us | host p50 18 us | p99 2430 us | eff 96 GB/s | build 0.3s
+[07:35:58] eou120m|70,1|fp16|none|b1|compile-reduce-overhead: wall p50 1769 us | gpu p50 1759 us | host p50 276 us | p99 1848 us | eff 125 GB/s | build 28.3s
+[07:36:27] eou120m|70,1|fp16|B|b1|eager: wall p50 9189 us | gpu p50 9173 us | host p50 9180 us | p99 9398 us | eff 24 GB/s | build 0.3s
+[07:36:53] eou120m|70,1|fp16|B|b1|cudagraph: wall p50 1974 us | gpu p50 1966 us | host p50 18 us | p99 1991 us | eff 111 GB/s | build 1.1s
+[07:37:43] eou120m|70,1|fp16|B|b1|compile-reduce-overhead: wall p50 1672 us | gpu p50 1663 us | host p50 322 us | p99 1703 us | eff 132 GB/s | build 24.8s
+[07:37:44] done

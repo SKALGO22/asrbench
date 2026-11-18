@@ -1,0 +1,10 @@
+nohup: ignoring input
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+OneLogger: Setting error_handling_strategy to DISABLE_QUIETLY_AND_REPORT_METRIC_ERROR for rank (rank=0) with OneLogger disabled. To override: explicitly set error_handling_strategy parameter.
+No exporters were provided. This means that no telemetry data will be collected.
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+[wer] chunks compared 7202/7202; encoder output max|diff| 4.182e-02, median rel.err 1.59e-04, worst rel.err 7.28e-03
+[wer] megakernel chunks 6897, NeMo chunks (first / short last) 305
+[wer] 200 utterances, 3002 words: NeMo streaming WER 9.89% | megakernel WER 9.89% | transcripts differing: 0

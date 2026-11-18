@@ -1,0 +1,10 @@
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+OneLogger: Setting error_handling_strategy to DISABLE_QUIETLY_AND_REPORT_METRIC_ERROR for rank (rank=0) with OneLogger disabled. To override: explicitly set error_handling_strategy parameter.
+No exporters were provided. This means that no telemetry data will be collected.
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+[mk ] cudnn.benchmark = True
+[base] NeMo CUDA Graph full step   wall p50    2315 us  p99    2430
+[mk ] layers  grid   84 x 256 f2   wall p50     939 us  p99     943  gpu p50     931  eff   230 GB/s
+[mk ] step    grid   84 x 256   wall p50    1075 us  p99    1081   (pre-encode graph alone 146 us)

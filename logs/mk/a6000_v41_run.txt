@@ -1,0 +1,6 @@
+nohup: ignoring input
+test done 18:13:04
+f2 done 18:13:20
+f6 done 18:13:37
+pmb done 18:13:39
+ALL DONE 18:13:42

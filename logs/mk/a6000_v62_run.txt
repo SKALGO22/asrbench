@@ -1,0 +1,4 @@
+nohup: ignoring input
+fp32 test done 19:05:25
+fp16 test done 19:05:36
+ALL DONE 19:06:40

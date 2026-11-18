@@ -1,0 +1,29 @@
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+OneLogger: Setting error_handling_strategy to DISABLE_QUIETLY_AND_REPORT_METRIC_ERROR for rank (rank=0) with OneLogger disabled. To override: explicitly set error_handling_strategy parameter.
+No exporters were provided. This means that no telemetry data will be collected.
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+[base] NeMo CUDA Graph full step   wall p50    2297 us  p99    2302
+[base] paced                       wall p50    2578 us  p99    2714
+[abl] flags 0  no prefetch, LN_out separate                 layers wall p50    1507 us  gpu p50    1499
+[abl] flags 1  + L2 prefetch of next layer                  layers wall p50    1559 us  gpu p50    1551
+[abl] flags 2  + fused LN_out                               layers wall p50    1488 us  gpu p50    1480
+[abl] flags 4  + register prefetch of next stage            layers wall p50    1730 us  gpu p50    1721
+[abl] flags 6  fused LN_out + register prefetch             layers wall p50    1717 us  gpu p50    1708
+[abl] flags 7  all three                                    layers wall p50    1774 us  gpu p50    1766
+[mk ] layers  grid   84 x 256 f6   wall p50    1716 us  p99    2001  gpu p50    1708  eff   125 GB/s
+[mk ] step    grid   84 x 256   wall p50    1857 us  p99    1867   (pre-encode graph alone 149 us)
+[mk ] paced                       wall p50    2133 us  p99    2205
+[mk ] per-stage (median over layers x chunks), input copy 5.12 us
+      S1 LN+FFN1 up              19.46 us      108 GB/s
+      S2 FFN1 down                9.22 us      228 GB/s
+      S3 LN+QKV                  10.24 us      154 GB/s
+      S4 attention               13.31 us        0 GB/s
+      S5 out-proj+KV commit       5.12 us      102 GB/s
+      S6 LN+PW1+GLU+DWconv        9.22 us      114 GB/s
+      S7 LN+SiLU+PW2              9.22 us       57 GB/s
+      S8 LN+FFN2 up              14.34 us      146 GB/s
+      S9 FFN2 down                9.22 us      228 GB/s
+      S10 LN out                  0.00 us        0 GB/s
+      sum x 17 layers = 1689 us

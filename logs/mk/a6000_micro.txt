@@ -1,0 +1,13 @@
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+[18:13:40] GPU: NVIDIA RTX A6000  SMs=84  L2=6.0 MB
+[18:13:40] DRAM copy 718 GB/s, read 747 GB/s
+[18:13:40] eager op: issue 2.74 us, wall 2.75 us; graph per kernel 0.95 us
+[18:13:42] GEMV 512x2048 fp16 (2.00 MB): single 6.6 us (317 GB/s), in-graph 4.9 us (428 GB/s)
+[18:13:42] GEMV 2048x512 fp16 (2.00 MB): single 6.9 us (305 GB/s), in-graph 5.0 us (417 GB/s)
+[18:13:42] GEMV 512x1024 fp16 (1.00 MB): single 6.7 us (156 GB/s), in-graph 3.8 us (279 GB/s)
+[18:13:42] GEMV 512x512 fp16 (0.50 MB): single 6.5 us (81 GB/s), in-graph 2.8 us (189 GB/s)
+[18:13:42] GEMV 1024x4096 fp16 (8.00 MB): single 16.1 us (521 GB/s), in-graph 14.9 us (564 GB/s)
+[18:13:42] GEMV 4096x1024 fp16 (8.00 MB): single 14.8 us (566 GB/s), in-graph 14.3 us (586 GB/s)
+[18:13:42] GEMV 1024x1024 fp16 (2.00 MB): single 5.5 us (379 GB/s), in-graph 4.9 us (425 GB/s)
+[18:13:42] wrote results_a6000/rtxa6000/micro.json

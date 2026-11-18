@@ -1,0 +1,4 @@
+nohup: ignoring input
+test done 19:17:50
+persist done 19:18:55
+ALL DONE 19:19:08

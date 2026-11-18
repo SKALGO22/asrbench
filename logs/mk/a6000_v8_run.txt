@@ -1,0 +1,6 @@
+nohup: ignoring input
+fp16 test done 07:22:11
+int8 test done 07:22:21
+fp16 bench done 07:22:36
+int8 bench done 07:22:51
+ALL DONE 07:26:13

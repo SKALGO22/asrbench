@@ -1,0 +1,24 @@
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+OneLogger: Setting error_handling_strategy to DISABLE_QUIETLY_AND_REPORT_METRIC_ERROR for rank (rank=0) with OneLogger disabled. To override: explicitly set error_handling_strategy parameter.
+No exporters were provided. This means that no telemetry data will be collected.
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+[wer] chunks compared 11466/11466; encoder output max|diff| 2.289e+00, median rel.err 1.09e-02, worst rel.err 5.71e-01
+[wer] megakernel chunks 11171, NeMo chunks (first / short last) 295
+[wer] 200 utterances, 4634 words: NeMo streaming WER 4.34% | megakernel WER 4.27% | transcripts differing: 6
+      1188-133604-0001.flac
+        nemo: they unite every quality and sometimes you will find me referring to them as colorists sometimes as keoroscurists
+        mk  : they unite every quality and sometimes you will find me referring to them as colorists sometimes as keoroscorists
+      1188-133604-0002.flac
+        nemo: by being studious of colour they are studious of division and while the curoscurus devotes himself to the representation of degrees of force in one thing unseparated light the colorists have for their function the attainment of beauty by arrangement of the divisions of light
+        mk  : by being studious of color they are studious of division and while the curoscurus devotes himself to the representation of degrees of force in one thing unseparated light the colorists have for their function the attainment of beauty by arrangement of the divisions of light
+      1188-133604-0008.flac
+        nemo: for believe me the final philosophy of art can only ratify their opinion that the beauty of a cock robin is to be read and of a grass plot to be green and the best skill of art is an instantly seizing on the manifold deliciousness of light which you can only seize by precision of instantaneous touch
+        mk  : for believe me the final philosophy of art can only ratify the opinion that the beauty of a cock robin is to be read and of a grass plot to be green and the best skill of art is an instantly seizing on the manifold deliciousness of light which you can only seize by precision of instantaneous touch
+      121-121726-0002.flac
+        nemo: angor hainful to hear
+        mk  : angor pain painful to hear
+      121-123852-0004.flac
+        nemo: my heart doth plead that thou in him dost lie a closet never pierced with crystal eyes but the defendant doth that plea deny and says in him thy fair appearance lies
+        mk  : my heart doth plead that thou in hymn dost lie a closet never pierced with crystal eyes but the defendant doth that plea deny and says in him thy fair appearance lies

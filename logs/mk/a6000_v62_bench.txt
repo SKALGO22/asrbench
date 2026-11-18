@@ -1,0 +1,27 @@
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+OneLogger: Setting error_handling_strategy to DISABLE_QUIETLY_AND_REPORT_METRIC_ERROR for rank (rank=0) with OneLogger disabled. To override: explicitly set error_handling_strategy parameter.
+No exporters were provided. This means that no telemetry data will be collected.
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+[base] NeMo CUDA Graph full step   wall p50    2297 us  p99    2311
+[base] paced                       wall p50    2588 us  p99    2709
+[abl] flags 0  LN_out separate, strided rows (default)      layers wall p50     953 us  gpu p50     945
+[abl] flags 2  fused LN_out                                 layers wall p50     925 us  gpu p50     916
+[abl] flags 8  adjacent rows per warp                       layers wall p50     966 us  gpu p50     957
+[mk ] layers  grid   84 x 256 f0   wall p50     953 us  p99     958  gpu p50     945  eff   227 GB/s
+[mk ] step    grid   84 x 256   wall p50    1093 us  p99    1099   (pre-encode graph alone 148 us)
+[mk ] paced                       wall p50    1364 us  p99    1461
+[mk ] per-stage (median over layers x chunks), input copy 2.05 us
+      stage                       total   GB/s | block 0:   load  compute  barrier
+      S1 LN+FFN1 up                8.19    256 |            2.05     5.12     1.02
+      S2 FFN1 down                 6.14    341 |            2.05     3.07     1.02
+      S3 LN+QKV                    6.14    256 |            2.05     3.07     1.02
+      S4 attention                 6.14      0 |            0.00     5.12     1.02
+      S5 out-proj+KV commit        5.12    102 |            3.07     1.02     1.02
+      S6 LN+PW1+GLU+DWconv         5.12    205 |            2.05     2.05     1.02
+      S7 LN+SiLU+PW2               4.10    128 |            2.05     1.02     1.02
+      S8 LN+FFN2 up                7.17    293 |            2.05     4.10     1.02
+      S9 FFN2 down                 6.14    341 |            2.05     3.07     1.02
+      S10 LN out                   3.07      0
+      sum x 17 layers = 975 us   (barrier column = waiting for the slowest block + grid.sync + next-stage prefetch)

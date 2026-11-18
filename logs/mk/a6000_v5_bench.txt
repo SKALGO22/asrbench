@@ -1,0 +1,25 @@
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+OneLogger: Setting error_handling_strategy to DISABLE_QUIETLY_AND_REPORT_METRIC_ERROR for rank (rank=0) with OneLogger disabled. To override: explicitly set error_handling_strategy parameter.
+No exporters were provided. This means that no telemetry data will be collected.
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+[base] NeMo CUDA Graph full step   wall p50    2297 us  p99    2303
+[base] paced                       wall p50    2576 us  p99    2709
+[abl] flags 0  LN_out separate, no L2 prefetch              layers wall p50    1657 us  gpu p50    1650
+[abl] flags 1  + L2 prefetch of next layer                  layers wall p50    1724 us  gpu p50    1716
+[abl] flags 2  + fused LN_out                               layers wall p50    1651 us  gpu p50    1644
+[abl] flags 3  both                                         layers wall p50    1720 us  gpu p50    1712
+[mk ] layers  grid   84 x 256 f2   wall p50    1651 us  p99    1658  gpu p50    1644  eff   130 GB/s
+[mk ] step    grid   84 x 256   wall p50    1790 us  p99    1797   (pre-encode graph alone 148 us)
+[mk ] paced                       wall p50    2058 us  p99    2156
+Traceback (most recent call last):
+  File "/home/sushant/skimo2022/asr/asrbench/megakernel/mk_bench.py", line 252, in <module>
+    main()
+  File "/home/sushant/skimo2022/asr/asrbench/megakernel/mk_bench.py", line 221, in main
+    pp = mk.stage_phases_us()
+         ^^^^^^^^^^^^^^^^^^^^
+  File "/home/sushant/skimo2022/asr/asrbench/megakernel/mk_runtime.py", line 408, in stage_phases_us
+    a0, a1 = p[l, s, 0], p[l, s, 1]
+             ~^^^^^^^^^
+TypeError: list indices must be integers or slices, not tuple

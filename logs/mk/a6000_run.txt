@@ -1,0 +1,5 @@
+nohup: ignoring input
+start 17:50:14
+bench done 17:51:27
+B done 17:51:41
+ALL DONE 17:51:41

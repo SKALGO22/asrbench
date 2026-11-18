@@ -1,0 +1,6 @@
+nohup: ignoring input
+baselines done 07:37:47
+mk fp16 done 07:38:48
+mk int8 done 07:39:50
+persist fp16 done 07:40:54
+ALL DONE 07:41:59

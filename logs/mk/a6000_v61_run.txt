@@ -1,0 +1,5 @@
+nohup: ignoring input
+test f2 done 18:58:39
+test f10 done 18:58:48
+f2 bench done 18:59:56
+ALL DONE 19:00:11

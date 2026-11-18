@@ -1,0 +1,10 @@
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+[17:51:29] GPU NVIDIA RTX A6000 | torch 2.6.0+cu124 | nemo 3.0.0 -> results_a6000/rtxa6000/latency.jsonl
+OneLogger: Setting error_handling_strategy to DISABLE_QUIETLY_AND_REPORT_METRIC_ERROR for rank (rank=0) with OneLogger disabled. To override: explicitly set error_handling_strategy parameter.
+No exporters were provided. This means that no telemetry data will be collected.
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+[17:51:37] eou120m|70,1|fp16|none|b1|cudagraph: wall p50 2317 us | gpu p50 2307 us | host p50 20 us | p99 2427 us | eff 95 GB/s | build 0.3s
+[17:51:39] eou120m|70,1|fp16|B|b1|cudagraph: wall p50 1992 us | gpu p50 1984 us | host p50 17 us | p99 1998 us | eff 110 GB/s | build 0.3s
+[17:51:40] done

@@ -1,0 +1,24 @@
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+OneLogger: Setting error_handling_strategy to DISABLE_QUIETLY_AND_REPORT_METRIC_ERROR for rank (rank=0) with OneLogger disabled. To override: explicitly set error_handling_strategy parameter.
+No exporters were provided. This means that no telemetry data will be collected.
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+[base] NeMo CUDA Graph full step   wall p50    2297 us  p99    2310
+[base] paced                       wall p50    2624 us  p99    2737
+[mk ] layers  grid   84 x 256 f2   wall p50    1187 us  p99    1232  gpu p50    1179  eff   182 GB/s
+[mk ] step    grid   84 x 256   wall p50    1329 us  p99    1337   (pre-encode graph alone 148 us)
+[mk ] paced                       wall p50    1595 us  p99    1704
+[mk ] per-stage (median over layers x chunks), input copy 1.02 us
+      stage                       total   GB/s | block 0:   load  compute  barrier
+      S1 LN+FFN1 up               13.31    158 |            6.14     6.14     1.02
+      S2 FFN1 down                 6.14    341 |            2.05     3.07     1.02
+      S3 LN+QKV                    8.19    192 |            3.07     4.10     1.02
+      S4 attention                 6.14      0 |            0.00     5.12     1.02
+      S5 out-proj+KV commit        7.17     73 |            5.12     2.05     1.02
+      S6 LN+PW1+GLU+DWconv         7.17    146 |            3.07     3.07     1.02
+      S7 LN+SiLU+PW2               5.12    102 |            3.07     1.02     1.02
+      S8 LN+FFN2 up               10.24    205 |            3.07     6.14     1.02
+      S9 FFN2 down                 6.14    341 |            2.05     3.07     1.02
+      S10 LN out                   0.00      0
+      sum x 17 layers = 1184 us   (barrier column = waiting for the slowest block + grid.sync + next-stage prefetch)

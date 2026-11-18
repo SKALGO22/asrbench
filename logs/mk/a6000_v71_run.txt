@@ -1,0 +1,3 @@
+nohup: ignoring input
+test done 19:24:25
+ALL DONE 19:25:30

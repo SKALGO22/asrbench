@@ -1,0 +1,14 @@
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+OneLogger: Setting error_handling_strategy to DISABLE_QUIETLY_AND_REPORT_METRIC_ERROR for rank (rank=0) with OneLogger disabled. To override: explicitly set error_handling_strategy parameter.
+No exporters were provided. This means that no telemetry data will be collected.
+/home/sushant/skimo2022/asr/asrbench/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+[mk] constants: T=2 NK=72 npos=143 masks for cache lengths [0, 2, 4]...[68, 70] (0.7s)
+[mk] mode: CUDA kernel, grid 84 x 256, layers 17, flags 0
+  chunk  0: rel.err 9.98e-04  max.abs 2.90e-03
+  chunk  1: rel.err 1.06e-03  max.abs 2.28e-03
+  chunk  2: rel.err 2.81e-03  max.abs 8.82e-03
+  chunk 29: rel.err 8.87e-04  max.abs 3.26e-03
+  caches after 30 chunks: conv rel.err 7.95e-04, layer-0 K rel.err 2.44e-04
+[mk] worst rel.err 2.81e-03 (tolerance 2e-02) -> PASS

@@ -1,0 +1,9 @@
+{
+  "gpu": "NVIDIA RTX A6000", "sm_count": 84, "cooperative_launch": 1,
+  "launch_sync_1block": {"p50_us": 4.087, "p99_us": 4.817, "min_us": 3.696, "n": 2000},
+  "launch_sync_fullgrid": {"p50_us": 4.146, "p99_us": 4.667, "min_us": 3.806, "n": 2000},
+  "grid_sync_us": 0.641,
+  "counter_barrier_us": 0.569,
+  "mailbox_roundtrip_1block": {"p50_us": 3.876, "p99_us": 3.926, "min_us": 3.465, "n": 2000},
+  "mailbox_roundtrip_fullgrid": {"p50_us": 4.507, "p99_us": 4.617, "min_us": 3.976, "n": 2000}
+}
