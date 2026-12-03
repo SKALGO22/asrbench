@@ -9,3 +9,12 @@ micro/pmb
 logs/
 *.tgz
 *.tar.gz
+.venv/
+.hf/
+data/LibriSpeech/
+*.tar.gz
+megakernel/build/
+*.onnx
+*.engine
+trt_cache/
+__pycache__/
