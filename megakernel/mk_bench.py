@@ -20,7 +20,8 @@ from pathlib import Path
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from mk_runtime import (NSTAGE, STAGE_NAMES, STAGE_WEIGHT_BYTES, MegakernelEncoder, capture_constants,  # noqa: E402
+import mk_runtime as mkr  # noqa: E402
+from mk_runtime import (NSTAGE, STAGE_NAMES, MegakernelEncoder, capture_constants,  # noqa: E402
                         model_dtype, nemo_initial, nemo_step, random_chunks)
 from mk_test import load  # noqa: E402
 
@@ -57,7 +58,8 @@ class PreEncodeGraph:
     """NeMo pre-encode for one chunk captured in a CUDA Graph, writing straight into the megakernel input buffer."""
 
     def __init__(self, mk, xlen, drop, feat, T_in):
-        self.mel = torch.zeros(1, feat, T_in, device="cuda", dtype=model_dtype(mk.model))
+        self.mel = torch.zeros(mk.B, feat, T_in, device="cuda", dtype=model_dtype(mk.model))
+        xlen = xlen[:1].expand(mk.B).contiguous()
         self.mk, self.xlen, self.drop = mk, xlen, drop
         s = torch.cuda.Stream(); s.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(s), torch.inference_mode():
@@ -79,7 +81,8 @@ class NemoGraph:
     """Baseline: NeMo's full cache-aware step in one CUDA Graph (caches updated in place)."""
 
     def __init__(self, model, x, xlen, drop):
-        self.c, self.t, self.cl = nemo_initial(model, "cuda")
+        self.c, self.t, self.cl = nemo_initial(model, "cuda", batch_size=x.shape[0])
+        xlen = xlen[:1].expand(x.shape[0]).contiguous()
         self.x = x.clone().to(model_dtype(model))
         with torch.inference_mode():
             for _ in range(40):
@@ -103,13 +106,14 @@ class NemoGraph:
 QUANT = "fp16"
 
 
-def make_mk(model, consts, threads, blocks, timers, xs, xlen, drop, flags=2):
-    mk = MegakernelEncoder(model, consts, threads=threads, blocks=blocks, timers=timers, flags=flags, quant=QUANT)
+def make_mk(model, consts, threads, blocks, timers, xs, xlen, drop, flags=2, B=1):
+    mk = MegakernelEncoder(model, consts, threads=threads, blocks=blocks, timers=timers, flags=flags, quant=QUANT, B=B)
     c, t, cl = nemo_initial(model, "cuda")
     for x in xs[:40]:
-        _, c, t, cl = nemo_step(model, x, xlen, c, t, cl, drop)
-    mk.state.load_from_nemo(model, c, t, cl)
-    mk.state.cache_len = 70      # steady state: keep the steady mask for every timed chunk
+        _, c, t, cl = nemo_step(model, x[:1], xlen[:1], c, t, cl, drop)
+    for b in range(B):                                  # same warmed state in every stream (timing only)
+        mk.state.load_from_nemo(model, c, t, cl, b=b)
+    mk.state.cache_len = mkr.CACHE      # steady state: keep the steady mask for every timed chunk
     return mk
 
 
@@ -126,14 +130,15 @@ def main():
     ap.add_argument("--flags", type=int, default=2, help="bit0 L2 prefetch, bit1 fused LN_out, bit3 adjacent rows per warp")
     ap.add_argument("--ablation", action="store_true", help="layers-only latency for flags 0,2,8")
     ap.add_argument("--int8", action="store_true", help="weight-only INT8 megakernel")
+    ap.add_argument("--int4", action="store_true", help="weight-only INT4 megakernel (group-128)")
+    ap.add_argument("--no-baseline", action="store_true", help="skip the NeMo CUDA Graph baseline")
     ap.add_argument("--cudnn-bench", action="store_true", help="torch.backends.cudnn.benchmark = True (affects NeMo baseline and pre-encode)")
     ap.add_argument("--out", default="results")
     args = ap.parse_args()
     torch.backends.cuda.matmul.allow_tf32 = False
     global QUANT
-    QUANT = "int8" if args.int8 else "fp16"
-    if args.int8:
-        print("[mk ] weights: INT8 (per-row scales)")
+    QUANT = "int4" if args.int4 else ("int8" if args.int8 else "fp16")
+    print(f"[mk ] weights: {QUANT}")
     if args.cudnn_bench:
         torch.backends.cudnn.benchmark = True
         print("[mk ] cudnn.benchmark = True")
@@ -150,21 +155,21 @@ def main():
     n_sm = torch.cuda.get_device_properties(0).multi_processor_count
     prec = "fp32" if args.fp32 else "fp16"
     weight_bytes = sum(p.numel() * p.element_size() for p in model.encoder.layers.parameters()) // (2 if args.fp32 else 1)
-    if args.int8:
-        weight_bytes //= 2
+    weight_bytes = int(weight_bytes * {"fp16": 1, "int8": 0.5, "int4": 0.25}[QUANT])
 
     def record(rec):
         rec.update(gpu=gpu, precision=prec, weights=QUANT, cudnn_benchmark=bool(args.cudnn_bench), ts=time.strftime("%Y-%m-%dT%H:%M:%S"))
         resf.write(json.dumps(rec) + "\n"); resf.flush()
 
     # baseline: NeMo CUDA Graph (full step)
-    nb = NemoGraph(model, xs[0], xlen, drop)
-    for _ in range(30):
+    nb = None if args.no_baseline else NemoGraph(model, xs[0], xlen, drop)
+    for _ in range(30 if nb else 0):
         nb()
-    rb = time_fn(nb, args.iters)
+    rb = time_fn(nb, args.iters) if nb else {"wall_us": {"p50": 0, "p99": 0}}
     print(f"[base] NeMo CUDA Graph full step   wall p50 {rb['wall_us']['p50']:7.0f} us  p99 {rb['wall_us']['p99']:7.0f}")
-    record({"kind": "baseline_cudagraph_step", **rb})
-    if args.paced:
+    if nb:
+        record({"kind": "baseline_cudagraph_step", **rb})
+    if args.paced and nb:
         rbp = time_fn(nb, 150, paced_ms=160)
         print(f"[base] paced                       wall p50 {rbp['wall_us']['p50']:7.0f} us  p99 {rbp['wall_us']['p99']:7.0f}")
         record({"kind": "baseline_cudagraph_step_paced", **rbp})
@@ -246,9 +251,9 @@ def main():
         rows = []
         for s in range(NSTAGE):
             m = statistics.median(per[s])
-            wb = STAGE_WEIGHT_BYTES[s] // (2 if args.int8 else 1)
+            wb = int(mkr.STAGE_WEIGHT_BYTES[s] * {"fp16": 1, "int8": 0.5, "int4": 0.25}[QUANT])
             gbs = wb / m / 1e3 if wb else 0.0
-            r = {"stage": STAGE_NAMES[s], "median_us": m, "weight_bytes": STAGE_WEIGHT_BYTES[s], "gbs": gbs}
+            r = {"stage": STAGE_NAMES[s], "median_us": m, "weight_bytes": wb, "gbs": gbs}
             extra = ""
             if s < NSTAGE - 1:
                 lo, co, ba = (statistics.median(ph[s][k]) for k in range(3))

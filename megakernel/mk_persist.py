@@ -23,7 +23,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from mk_runtime import (CACHE, D, HostBuffer, MegakernelEncoder, capture_constants, check, lib,  # noqa: E402
+from mk_runtime import (CACHE, HostBuffer, MegakernelEncoder, capture_constants, check, lib,  # noqa: E402
                         make_stream, nemo_initial, nemo_step, random_chunks)
 from mk_test import load  # noqa: E402
 
@@ -99,12 +99,14 @@ def main():
     ap.add_argument("--iters", type=int, default=500)
     ap.add_argument("--paced", type=int, default=150)
     ap.add_argument("--int8", action="store_true", help="weight-only INT8 megakernel")
+    ap.add_argument("--int4", action="store_true", help="weight-only INT4 megakernel")
     ap.add_argument("--out", default="results")
     args = ap.parse_args()
+    quant = "int4" if args.int4 else ("int8" if args.int8 else "fp16")
     model = load(args.model, "cuda", args.fp32)
     consts = capture_constants(model)
     mels, xlen, drop = random_chunks(model, 70, "cuda", seed=5)
-    mk = MegakernelEncoder(model, consts, flags=args.flags, quant="int8" if args.int8 else "fp16")
+    mk = MegakernelEncoder(model, consts, flags=args.flags, quant=quant)
     c, t, cl = nemo_initial(model, "cuda")
     for x in mels[:40]:
         _, c, t, cl = nemo_step(model, x, xlen, c, t, cl, drop)
@@ -116,7 +118,7 @@ def main():
     L = lib()
     L.mk_post.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int]
     L.mk_wait.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_longlong]
-    n = mk.T * D
+    n = mk.TT * mk.D
     hx, hy, mb = HostBuffer(n), HostBuffer(n), HostBuffer(4, ctypes.c_int)
     stream = make_stream()
     gpu = torch.cuda.get_device_name(0)
@@ -125,7 +127,7 @@ def main():
     resf = open(outd / "megakernel_persistent.jsonl", "a")
 
     def record(rec):
-        rec.update(gpu=gpu, flags=args.flags, weights="int8" if args.int8 else "fp16", ts=time.strftime("%Y-%m-%dT%H:%M:%S"))
+        rec.update(gpu=gpu, flags=args.flags, weights=mk.quant, ts=time.strftime("%Y-%m-%dT%H:%M:%S"))
         resf.write(json.dumps(rec) + "\n"); resf.flush()
 
     def restore():

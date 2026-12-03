@@ -1,0 +1,191 @@
+
+################ rtxa6000
+== latency (us)  [time model weights pre kind: wall p50 / p99]
+  21:28 eou120m       fp16  pre=0 baseline_cudagraph_step          2315 /   2425
+  21:28 eou120m       fp16  pre=0 mk_layers                         984 /   1025
+  21:28 eou120m       fp16  pre=0 mk_step                          1122 /   1128
+  21:45 eou120m       int4  pre=0 mk_layers                         919 /    926
+  21:45 eou120m       int4  pre=0 mk_step                          1065 /   1073
+  21:45 eou120m       int8  pre=0 mk_layers                        1015 /   1048
+  21:45 eou120m       int8  pre=0 mk_step                          1158 /   1166
+  21:45 eou120m       fp16  pre=0 baseline_cudagraph_step          2356 /   2446
+  21:45 eou120m       fp16  pre=0 mk_layers                         993 /    998
+  21:45 eou120m       fp16  pre=0 mk_step                          1132 /   1146
+  21:49 eou120m       fp16  pre=0 baseline_cudagraph_step          5101 /   5110
+  21:49 eou120m       fp16  pre=0 baseline_cudagraph_step_paced    5344 /   5419
+  21:49 eou120m       fp16  pre=0 mk_layers                        3206 /   3216
+  21:49 eou120m       fp16  pre=0 mk_step                          3352 /   3386
+  21:50 eou120m       fp16  pre=0 mk_step_paced                    3517 /   3610
+  21:50 eou120m       int8  pre=0 baseline_cudagraph_step          5103 /   5202
+  21:50 eou120m       int8  pre=0 baseline_cudagraph_step_paced    5265 /   5420
+  21:50 eou120m       int8  pre=0 mk_layers                        3192 /   3243
+  21:50 eou120m       int8  pre=0 mk_step                          3342 /   3369
+  21:51 eou120m       int8  pre=0 mk_step_paced                    3505 /   3616
+  21:51 eou120m       int4  pre=0 baseline_cudagraph_step          5102 /   5121
+  21:52 eou120m       int4  pre=0 baseline_cudagraph_step_paced    5314 /   5415
+  21:52 eou120m       int4  pre=0 mk_layers                        2964 /   3001
+  21:52 eou120m       int4  pre=0 mk_step                          3520 /   5097
+  21:52 eou120m       int4  pre=0 mk_step_paced                    3266 /   4700
+  23:02 eou120m       fp16  pre=1 baseline_cudagraph_step          2357 /   2428
+  23:02 eou120m       fp16  pre=1 baseline_cudagraph_step_paced    2517 /   2630
+  23:02 eou120m       fp16  pre=1 mk_step_prekernel                1049 /   1075
+  23:02 eou120m       fp16  pre=1 mk_step                          1049 /   1068
+  23:02 eou120m       fp16  pre=1 mk_step_paced                    1162 /   1339
+  23:03 eou120m       int4  pre=1 mk_step_prekernel                1001 /   1011
+  23:03 eou120m       int4  pre=1 mk_step                          1006 /   1013
+  23:45 nemotron600m  fp16  pre=1 mk_step_prekernel                3337 /   3348
+  23:45 nemotron600m  fp16  pre=1 mk_step                          3341 /   3350
+  23:45 nemotron600m  int8  pre=1 mk_step_prekernel                3128 /   3139
+  23:45 nemotron600m  int8  pre=1 mk_step                          3128 /   3155
+== vendor (full step, batch 1)  [wall p50 / p99, gpu p50, rel.err vs FP32]
+  21:44 eou120m       nemo-graph           FAILED RuntimeError: Inplace update to inference tensor outside InferenceMode
+  21:44 eou120m       mk-fp16                1136 /   1181  gpu   1128  err 1.6e-03
+  21:45 eou120m       mk-int8                1141 /   1200  gpu   1133  err 3.9e-02
+  21:45 eou120m       mk-int4                1061 /   1068  gpu   1053  err 3.3e-01
+  21:45 eou120m       ort-cuda-fp32        FAILED RuntimeError: Inplace update to inference tensor outside InferenceMode
+  21:45 eou120m       ort-cuda-fp16        FAILED RuntimeError: Error in execution: Non-zero status code returned while 
+  21:46 eou120m       ort-cuda-fp16-graph  FAILED Fail: [ONNXRuntimeError] : 1 : FAIL : This session cannot use the grap
+  21:46 eou120m       ort-trt-fp16         FAILED RuntimeError: TensorRT EP not available (active: ['CPUExecutionProvide
+  21:46 eou120m       ort-trt-fp16-graph   FAILED RuntimeError: TensorRT EP not available (active: ['CPUExecutionProvide
+  21:46 eou120m       trt-fp32             FAILED RuntimeError: Inplace update to inference tensor outside InferenceMode
+  21:48 eou120m       trt-fp16             FAILED RuntimeError: Inplace update to inference tensor outside InferenceMode
+  21:52 eou120m       trt-fp16-graph       FAILED RuntimeError: Inplace update to inference tensor outside InferenceMode
+  21:52 nemotron600m  nemo-graph           FAILED RuntimeError: Inplace update to inference tensor outside InferenceMode
+  21:53 nemotron600m  mk-fp16                8032 /   8039  gpu   5732  err 2.3e-03
+  21:53 nemotron600m  mk-int8                8033 /   8042  gpu   5732  err 2.2e-02
+  21:54 nemotron600m  mk-int4                7788 /   7794  gpu   5489  err 4.4e-01
+  21:54 nemotron600m  ort-cuda-fp16        FAILED RuntimeError: Error in execution: Non-zero status code returned while 
+  21:55 nemotron600m  trt-fp16             FAILED RuntimeError: Inplace update to inference tensor outside InferenceMode
+  22:00 nemotron600m  trt-fp16-graph       FAILED RuntimeError: Inplace update to inference tensor outside InferenceMode
+  23:04 eou120m       mk-fp16                1183 /   1193  gpu   1175  err 1.6e-03
+  23:04 eou120m       mk-fp16-pre            1082 /   1091  gpu   1074  err 1.1e-03
+  23:04 eou120m       mk-int4-pre            1007 /   1016  gpu    998  err 3.3e-01
+  23:48 eou120m       nemo-graph             2333 /   2339  gpu   2324  err 2.0e-03
+  23:49 eou120m       mk-fp16                1124 /   1161  gpu   1116  err 1.6e-03
+  23:49 eou120m       mk-int8                1156 /   1198  gpu   1148  err 3.9e-02
+  23:49 eou120m       mk-int4                1038 /   1044  gpu   1029  err 3.3e-01
+  23:49 eou120m       ort-cuda-fp32         35870 /  37710  gpu  35851  err 1.4e+00
+  23:50 eou120m       ort-cuda-fp16         35678 /  37161  gpu  35658  err 1.4e+00
+  23:51 eou120m       ort-cuda-fp16-graph  FAILED Fail: [ONNXRuntimeError] : 1 : FAIL : This session cannot use the grap
+  23:51 eou120m       ort-trt-fp16         FAILED RuntimeError: TensorRT EP not available (active: ['CPUExecutionProvide
+  23:52 eou120m       ort-trt-fp16-graph   FAILED RuntimeError: TensorRT EP not available (active: ['CPUExecutionProvide
+  23:52 eou120m       trt-fp32               3389 /   3423  gpu   3380  err 8.4e-04
+  23:52 eou120m       trt-fp16               2078 /   2093  gpu   2070  err 4.8e-03
+  23:52 eou120m       trt-fp16-graph         1280 /   1284  gpu   1272  err 3.3e-01
+  00:13 nemotron600m  nemo-graph             5058 /   5071  gpu   5049  err 5.0e-03
+  00:14 nemotron600m  mk-fp16                3349 /   3377  gpu   3340  err 2.3e-03
+  00:14 nemotron600m  mk-int8                3364 /   3397  gpu   3353  err 2.2e-02
+  00:15 nemotron600m  mk-int4                3137 /   3146  gpu   3128  err 4.4e-01
+  00:15 nemotron600m  ort-cuda-fp32         94296 /  96752  gpu  94274  err 1.4e+00
+  00:17 nemotron600m  trt-fp16               3861 /   3892  gpu   3852  err 1.2e-02
+  00:18 nemotron600m  trt-fp16-graph         3230 /   3260  gpu   3222  err 2.1e-01
+== energy  [kind mode: W, mJ/chunk (over idle), latency p50/p99 us]
+  21:52 eou120m       fp16  pre=0 idle  no-kernel                 93 W        - mJ (     -)       -/     -
+  21:52 eou120m       fp16  pre=0 paced launch                    86 W    13704 mJ ( -1049)    1174/  1213
+  21:52 eou120m       fp16  pre=0 b2b   launch                   195 W      297 mJ (     -)    1000/  3310
+  22:03 nemotron600m  fp16  pre=0 idle  no-kernel                 48 W        - mJ (     -)       -/     -
+  22:03 nemotron600m  fp16  pre=0 paced launch                    89 W    14106 mJ (  6425)    3293/  3382
+  22:03 nemotron600m  fp16  pre=0 b2b   launch                   232 W      747 mJ (     -)    3212/  3237
+  22:23 eou120m       fp16  pre=0 idle  no-kernel                 71 W        - mJ (     -)       -/     -
+  22:23 eou120m       fp16  pre=0 paced launch                    95 W    15105 mJ (  3883)    1079/  1164
+  22:23 eou120m       fp16  pre=0 b2b   launch                   228 W      225 mJ (     -)     981/  1009
+  23:05 eou120m       fp16  pre=1 idle  no-kernel                 57 W        - mJ (     -)       -/     -
+  23:05 eou120m       fp16  pre=1 paced launch                   101 W    16107 mJ (  7027)    1105/  1190
+  23:05 eou120m       fp16  pre=1 b2b   launch                   189 W      202 mJ (     -)    1058/  1068
+  23:44 eou120m       int8  pre=0 idle  no-kernel                111 W        - mJ (     -)       -/     -
+  23:44 eou120m       int8  pre=0 paced launch                   106 W    16908 mJ (  -702)    1134/  1191
+  23:44 eou120m       int8  pre=0 b2b   launch                   194 W      201 mJ (     -)    1026/  1050
+  23:44 eou120m       int8  pre=0 idle  persist-spin             152 W        - mJ (     -)       -/     -
+  23:44 eou120m       int8  pre=0 paced persist-spin             132 W    20890 mJ (  3291)    1020/  1027
+  23:44 eou120m       int8  pre=0 b2b   persist-spin             193 W      193 mJ (     -)     989/  1000
+  23:45 eou120m       int8  pre=0 idle  persist-sleep-1000       117 W        - mJ (     -)       -/     -
+  23:45 eou120m       int8  pre=0 paced persist-sleep-1000       126 W    19952 mJ (  2352)    1021/  1028
+  23:45 eou120m       int8  pre=0 b2b   persist-sleep-1000       184 W      184 mJ (     -)     998/  1006
+  23:45 eou120m       int8  pre=0 idle  persist-sleep-20000      123 W        - mJ (     -)       -/     -
+  23:45 eou120m       int8  pre=0 paced persist-sleep-20000      120 W    19082 mJ (  1443)    1062/  1085
+  23:45 eou120m       int8  pre=0 b2b   persist-sleep-20000      172 W      181 mJ (     -)    1048/  1052
+  23:53 eou120m       fp16  pre=1 idle  no-kernel                 77 W        - mJ (     -)       -/     -
+  23:53 eou120m       fp16  pre=1 paced launch                   110 W    17459 mJ (  5167)    1129/  1191
+  23:53 eou120m       fp16  pre=1 b2b   launch                   209 W      220 mJ (     -)    1047/  1057
+  23:53 eou120m       fp16  pre=1 idle  persist-spin             137 W        - mJ (     -)       -/     -
+  23:54 eou120m       fp16  pre=1 paced persist-spin             133 W    21117 mJ (  8825)    1088/  1100
+  23:54 eou120m       fp16  pre=1 b2b   persist-spin             205 W      222 mJ (     -)    1073/  1093
+  23:54 eou120m       fp16  pre=1 idle  persist-sleep-1000       122 W        - mJ (     -)       -/     -
+  23:54 eou120m       fp16  pre=1 paced persist-sleep-1000       123 W    19602 mJ (  7309)    1092/  1113
+  23:54 eou120m       fp16  pre=1 b2b   persist-sleep-1000       189 W      206 mJ (     -)    1073/  1077
+  23:54 eou120m       fp16  pre=1 idle  persist-sleep-20000      130 W        - mJ (     -)       -/     -
+  23:54 eou120m       fp16  pre=1 paced persist-sleep-20000      122 W    19362 mJ (  7071)    1130/  1151
+  23:54 eou120m       fp16  pre=1 b2b   persist-sleep-20000      202 W      226 mJ (     -)    1114/  1118
+  23:55 eou120m       fp16  pre=1 paced nemo-graph (step)        113 W    17920 mJ (  5628)    2516/  2589
+  23:55 eou120m       fp16  pre=1 b2b   nemo-graph (step)        168 W      401 mJ (     -)    2386/  2417
+  23:55 eou120m       fp16  pre=1 paced mk-step (pre in kernel)   116 W    18407 mJ (  6115)    1149/  1234
+  23:55 eou120m       fp16  pre=1 b2b   mk-step (pre in kernel)   192 W      202 mJ (     -)    1049/  1057
+== serving  [N impl: tick p50 / p99 us, per-stream us, mJ per stream-chunk, launches]
+  22:01 nemotron600m  fp16  ind=0 N=  1 nemo-graph-b1       5102 /    5109    5102     973 mJ  x1
+  22:01 nemotron600m  fp16  ind=0 N=  2 nemo-graph-b2       5657 /    5697    2829     494 mJ  x1
+  22:01 nemotron600m  fp16  ind=0 N=  4 nemo-graph-b4       6256 /    6293    1564     320 mJ  x1
+  22:01 nemotron600m  fp16  ind=0 N=  8 nemo-graph-b8       7167 /    7175     896     237 mJ  x1
+  22:01 nemotron600m  fp16  ind=0 N= 16 nemo-graph-b16      8982 /    9012     561     152 mJ  x1
+  22:01 nemotron600m  fp16  ind=0 N= 32 nemo-graph-b32     13805 /   13844     431     115 mJ  x1
+  22:01 nemotron600m  fp16  ind=0 N=  1 mk-b1               3382 /    3391    3382     705 mJ  x1
+  22:01 nemotron600m  fp16  ind=0 N=  2 mk-b1               6753 /    6766    3377     816 mJ  x2
+  22:01 nemotron600m  fp16  ind=0 N=  4 mk-b1              13498 /   13566    3375     722 mJ  x4
+  22:01 nemotron600m  fp16  ind=0 N=  8 mk-b1              27156 /   27227    3394     711 mJ  x8
+  22:01 nemotron600m  fp16  ind=0 N= 16 mk-b1              54437 /   54828    3402     691 mJ  x16
+  22:02 nemotron600m  fp16  ind=0 N= 32 mk-b1             110496 /  110579    3453     707 mJ  x32
+  22:02 nemotron600m  fp16  ind=0 N=  1 mk-b2               4943 /    4986    4943     952 mJ  x1
+  22:02 nemotron600m  fp16  ind=0 N=  2 mk-b2               4979 /    5000    2490     442 mJ  x1
+  22:02 nemotron600m  fp16  ind=0 N=  4 mk-b2               9929 /    9981    2482     468 mJ  x2
+  22:02 nemotron600m  fp16  ind=0 N=  8 mk-b2              19872 /   19957    2484     462 mJ  x4
+  22:02 nemotron600m  fp16  ind=0 N= 16 mk-b2              39732 /   39882    2483     475 mJ  x8
+  22:02 nemotron600m  fp16  ind=0 N= 32 mk-b2              79410 /   79716    2482     467 mJ  x16
+  23:46 eou120m       fp16  ind=0 N=  1 nemo-graph-b1       2402 /    2427    2402     367 mJ  x1
+  23:46 eou120m       fp16  ind=0 N=  2 nemo-graph-b2       2816 /    2832    1408     193 mJ  x1
+  23:46 eou120m       fp16  ind=0 N=  4 nemo-graph-b4       2910 /    2916     728     130 mJ  x1
+  23:46 eou120m       fp16  ind=0 N=  8 nemo-graph-b8       3277 /    3284     410      75 mJ  x1
+  23:46 eou120m       fp16  ind=0 N= 16 nemo-graph-b16      4123 /    4147     258      59 mJ  x1
+  23:46 eou120m       fp16  ind=0 N= 32 nemo-graph-b32      5894 /    5983     184      47 mJ  x1
+  23:46 eou120m       fp16  ind=0 N= 64 nemo-graph-b64      8923 /    9125     139      34 mJ  x1
+  23:46 eou120m       fp16  ind=0 N=  1 mk-b1               1166 /    1219    1166     194 mJ  x1
+  23:46 eou120m       fp16  ind=0 N=  2 mk-b1               2339 /    2353    1169     240 mJ  x2
+  23:46 eou120m       fp16  ind=0 N=  4 mk-b1               4699 /    4716    1175     219 mJ  x4
+  23:46 eou120m       fp16  ind=0 N=  8 mk-b1               9386 /    9460    1173     239 mJ  x8
+  23:46 eou120m       fp16  ind=0 N= 16 mk-b1              18827 /   18862    1177     220 mJ  x16
+  23:46 eou120m       fp16  ind=0 N= 32 mk-b1              37965 /   38284    1186     223 mJ  x32
+  23:46 eou120m       fp16  ind=0 N= 64 mk-b1              75283 /   75599    1176     226 mJ  x64
+  23:46 eou120m       fp16  ind=0 N=  1 mk-b2               1999 /    2057    1999     284 mJ  x1
+  23:46 eou120m       fp16  ind=0 N=  2 mk-b2               1991 /    1995     995     180 mJ  x1
+  23:46 eou120m       fp16  ind=0 N=  4 mk-b2               3960 /    3969     990     186 mJ  x2
+  23:46 eou120m       fp16  ind=0 N=  8 mk-b2               7929 /    7959     991     166 mJ  x4
+  23:46 eou120m       fp16  ind=0 N= 16 mk-b2              15752 /   15768     985     174 mJ  x8
+  23:47 eou120m       fp16  ind=0 N= 32 mk-b2              31608 /   31691     988     181 mJ  x16
+  23:47 eou120m       fp16  ind=0 N= 64 mk-b2              63152 /   63254     987     180 mJ  x32
+  23:47 eou120m       fp16  ind=0 N=  1 mk-b4               3061 /    3122    3061     535 mJ  x1
+  23:47 eou120m       fp16  ind=0 N=  2 mk-b4               3072 /    3079    1536     262 mJ  x1
+  23:47 eou120m       fp16  ind=0 N=  4 mk-b4               3071 /    3152     768     130 mJ  x1
+  23:47 eou120m       fp16  ind=0 N=  8 mk-b4               6135 /    6153     767     132 mJ  x2
+  23:47 eou120m       fp16  ind=0 N= 16 mk-b4              12248 /   12405     765     146 mJ  x4
+  23:47 eou120m       fp16  ind=0 N= 32 mk-b4              24469 /   24551     765     136 mJ  x8
+  23:47 eou120m       fp16  ind=0 N= 64 mk-b4              49065 /   49202     767     130 mJ  x16
+  23:47 eou120m       fp16  ind=1 N=  4 mk-b4               2992 /    3028     748     140 mJ  x1
+  23:47 eou120m       fp16  ind=1 N= 16 mk-b4              11916 /   11946     745     144 mJ  x4
+  23:48 eou120m       fp16  ind=1 N= 64 mk-b4              47753 /   48112     746     144 mJ  x16
+  23:48 eou120m       int8  ind=0 N=  1 mk-b1               1159 /    1202    1159     174 mJ  x1
+  23:48 eou120m       int8  ind=0 N=  4 mk-b1               4640 /    4663    1160     216 mJ  x4
+  23:48 eou120m       int8  ind=0 N= 16 mk-b1              18659 /   18676    1166     207 mJ  x16
+  23:48 eou120m       int8  ind=0 N= 64 mk-b1              75233 /   76109    1176     212 mJ  x64
+  23:48 eou120m       int8  ind=0 N=  1 mk-b4               3226 /    3244    3226     493 mJ  x1
+  23:48 eou120m       int8  ind=0 N=  4 mk-b4               3242 /    3265     811     133 mJ  x1
+  23:48 eou120m       int8  ind=0 N= 16 mk-b4              12945 /   13046     809     136 mJ  x4
+  23:48 eou120m       int8  ind=0 N= 64 mk-b4              52141 /   52476     815     139 mJ  x16
+== WER
+  22:22 eou120m       int4  pre=0 n=2620 NeMo 3.86%  mk 4.29%  differ 809
+  22:59 eou120m       int4  pre=0 n=2939 NeMo 8.09%  mk 9.37%  differ 1420
+  23:54 nemotron600m  fp16  pre=0 n=500 NeMo 2.25%  mk 2.25%  differ 0
+  00:03 nemotron600m  int8  pre=0 n=500 NeMo 2.25%  mk 2.23%  differ 7
+  00:13 nemotron600m  int4  pre=0 n=500 NeMo 2.25%  mk 2.23%  differ 77
+  00:21 eou120m       fp16  pre=1 n=2620 NeMo 3.86%  mk 3.86%  differ 2
+== persistent
+  23:03 pre=1 parity max|diff| 0.0e+00
+  23:04 pre=1 launch per chunk   b2b 1049  paced 1105/1181
+  23:04 pre=1 persistent         b2b 1057  paced 1081/1116

@@ -18,10 +18,22 @@
 | v7.1 | only thread 0 of block 0 reads the mailbox; it relays {seq, cmd, cache_len} through device memory | A6000 (layers, zero-copy host in/out): launch b2b 937 / paced p50 1088, p99 1160, max 1200 µs; persistent b2b 909 / paced p50 983, p99 1018, max 1018 µs. Paced penalty halves (+16%/+24% → +8%/+12%), p99 -12%, max -15%. Cost: power while waiting 102 W → 142 W. Outputs identical |
 | v7.2 | kernel also writes NeMo's attention-input cache (LN_att rows) into a ring, so the state converts back to NeMo exactly; `mk_wer.py`: end-to-end streaming WER, megakernel for all steady chunks, NeMo for the first and a short last chunk (exact hand-over both ways) | A6000, first 200 test-clean utterances (4,634 words): NeMo FP32 streaming WER 4.34%, megakernel 4.34%, 0 transcripts differ; 11,171 of 11,466 chunks ran in the megakernel; encoder output median rel.err 1.6e-4 vs FP32 NeMo |
 | v8 | weight-only INT8 (flag 32): per-output-row symmetric scales, 16 weights per 16-byte load, scale applied after the warp reduction; FP16 and INT8 kernels instantiated side by side (T=2: 225 / 236 registers, no spills). Library builds are now atomic (safe while another run uses it) | CPU reference: INT8 vs FP32 NeMo rel.err ≈ 2–3% per chunk (FP16: 1.5e-4); WER decides |
+| v9 (Eval 3) | **batch**: B streams per launch (rows = B x 2 frames, up to 8 rows for d=512), each stream with its own K/V ring, conv cache and NeMo input ring; optional per-stream ring phase + cache length (`--independent`: streams that started at different times). **INT4** (flag 256): symmetric group-128 scales with MSE-optimal clipping, 16 weights per 8-byte load. **Low-power persistent wait** (flag 64): every block polls with `__nanosleep(poll_ns)` instead of spinning in grid.sync. **Model dimensions are compile-time macros** (`MK_D`, `MK_DFF`, `MK_NH`, `MK_KS`, `MK_CACHE`, `MK_TMAX`), read from the model, one library per dimension set: runs the 600M `nemotron-speech-streaming-en-0.6b` (d=1024, 24 layers, head dim 128). BatchNorm conv-module norm folded to scale/shift (flag 128) | CPU reference vs NeMo FP32: B=3 batched 2e-6, B=3 independent streams (cache lengths 6/20/20, ring phases 5/16/27) 2e-6, INT4 1.2e-1 (INT8 1.8e-2; group size 32/64/128 makes no difference, clipping 0.15 → 0.12). 600M: FP32 reference 5e-7 vs NeMo (24 layers, head dim 128, no biases), INT8 2.6e-2, **INT4 4.0e-1** (plain round-to-nearest INT4 is likely too lossy for the 600M model; WER decides). NVRTC sm_86 compile: all kernels, d=512 and d=1024, `__launch_bounds__(256, 1)` (no spills for B=1 kernels) |
 
 v1 (this folder) runs all 17 layers of `parakeet_realtime_eou_120m` for one 160 ms chunk in **one cooperative
 launch**: 142 thread blocks (one per SM on an L40S) stay alive for the whole chunk and hand work to each other through
 grid-wide barriers instead of kernel boundaries. Pre-encode (subsampling) stays in NeMo, captured in a CUDA Graph.
+
+## Eval 3 experiments (v9)
+
+| Script | Question it answers |
+| --- | --- |
+| `mk_vendor.py` | TensorRT (native, and ONNX Runtime's TRT EP) and ONNX Runtime CUDA EP vs NeMo CUDA Graph vs megakernel: same GPU, same streaming step, parity vs FP32 |
+| `mk_energy.py` | energy per chunk (NVML board counter) and idle power: launch-per-chunk vs persistent (spin) vs persistent low-power wait at several poll intervals; paced (160 ms) and back-to-back |
+| `mk_serve.py` | N concurrent streams (1…64): NeMo batched CUDA Graph vs megakernel with B streams per launch; tick latency, per-stream cost, mJ per stream-chunk, real-time capacity |
+| `mk_bench.py --int4` / `mk_wer.py --int4` | INT4 vs INT8 vs FP16: latency, per-stage bandwidth, WER |
+| `--model nemotron600m` (all scripts) | does it generalise to the 600M model (4.6x the weights: bandwidth-bound instead of latency-bound)? |
+| `run_eval3.sh <phase>` | runs everything in order: `smoke vendor energy serve int4 m600` |
 
 ## What is verified
 
@@ -41,6 +53,9 @@ grid-wide barriers instead of kernel boundaries. Pre-encode (subsampling) stays 
 | `mk_runtime.py` | build (nvcc), weight packing, constants captured from NeMo, device state, PyTorch reference, `MegakernelEncoder` |
 | `mk_test.py` | parity vs NeMo (whole encoder, or the first N layers for debugging) |
 | `mk_bench.py` | latency (layers only, full step, NeMo CUDA Graph baseline), per-stage breakdown, grid sweep, paced mode |
+| `mk_persist.py` | persistent vs launch-per-chunk latency and power |
+| `mk_wer.py` | end-to-end streaming WER on LibriSpeech, NeMo vs megakernel |
+| `mk_vendor.py`, `mk_energy.py`, `mk_serve.py`, `run_eval3.sh` | Eval 3 (see above) |
 
 ## Commands (on a GPU node, from the repo root)
 

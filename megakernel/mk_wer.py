@@ -26,7 +26,8 @@ import torch
 import torch.nn.functional as F
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from mk_runtime import CACHE, MegakernelEncoder, capture_constants, model_dtype, stream_geometry  # noqa: E402
+import mk_runtime as mkr  # noqa: E402
+from mk_runtime import MegakernelEncoder, capture_constants, model_dtype, stream_geometry  # noqa: E402
 from mk_test import load  # noqa: E402
 
 
@@ -100,10 +101,10 @@ class EncoderPatch:
         xe, le = self.enc.pre_encode(x=x.to(dt).transpose(1, 2), lengths=processed_signal_length)
         xe = xe[:, self.drop:, :]
         le = (le.to(torch.int64) - self.drop).clamp(min=0, max=self.T)
-        xe, _ = self.enc.pos_enc(x=xe, cache_len=CACHE)
+        xe, _ = self.enc.pos_enc(x=xe, cache_len=mkr.CACHE)
         y = self.mk.layers_step(xe[0].float().contiguous())
         enc_out = y.clone().unsqueeze(0).transpose(1, 2).to(dt)            # (1, D, T)
-        new_cl = (cache_last_channel_len + self.T).clamp(max=CACHE)
+        new_cl = (cache_last_channel_len + self.T).clamp(max=mkr.CACHE)
         self.stats["mk_chunks"] += 1
         if self.record is not None:
             self.record.append(enc_out[..., : int(le[0])].float().cpu())
@@ -170,6 +171,7 @@ def main():
     ap.add_argument("--synthetic", action="store_true", help="random audio instead of LibriSpeech (plumbing test)")
     ap.add_argument("--flags", type=int, default=2)
     ap.add_argument("--int8", action="store_true", help="weight-only INT8 megakernel")
+    ap.add_argument("--int4", action="store_true", help="weight-only INT4 megakernel (group-128, clipped)")
     ap.add_argument("--out", default="results")
     args = ap.parse_args()
     dev = args.device
@@ -178,7 +180,7 @@ def main():
     setup_decoding(model)
     consts = capture_constants(model)
     mk = MegakernelEncoder(model, consts, use_kernel=not args.reference, device=dev, flags=args.flags,
-                           quant="int8" if args.int8 else "fp16")
+                           quant="int4" if args.int4 else ("int8" if args.int8 else "fp16"))
 
     if args.synthetic:
         rng = np.random.default_rng(0)
@@ -214,7 +216,7 @@ def main():
     res = {"n_utts": len(items), "chunks": len(diffs), "enc_max_abs_diff": max(finite), "enc_rel_err_median": float(np.median(rel)),
            "enc_rel_err_max": max(rel), **patch.stats, "seconds_nemo": t_nemo, "seconds_mk": t_mk,
            "model_precision": "fp16" if args.fp16 else "fp32", "kernel": not args.reference, "flags": args.flags,
-           "weights": "int8" if args.int8 else "fp16"}
+           "weights": mk.quant, "model": args.model}
     if not args.synthetic:
         errs_n = errs_m = words = 0
         differ = []
