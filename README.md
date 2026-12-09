@@ -1,3 +1,5 @@
+**Project page:** https://skalgo22.github.io/asrbench/ · [Slides](https://drive.google.com/file/d/1vgV6MJqpm-LKxlerqU0JgL9-FPpFYFc4/view?usp=sharing) · [Video](https://drive.google.com/file/d/1yHvls20Z6N9QWjeP3PSOFFaONuIhueM4/view?usp=sharing)
+
 # asrbench — baselines and preliminary results for persistent megakernels in streaming ASR
 
 Benchmarks one **steady-state streaming step** of NVIDIA's cache-aware FastConformer encoders
