@@ -99,6 +99,7 @@ def main():
     ap.add_argument("--iters", type=int, default=500)
     ap.add_argument("--paced", type=int, default=150)
     ap.add_argument("--int8", action="store_true", help="weight-only INT8 megakernel")
+    ap.add_argument("--pre-kernel", action="store_true", help="v10: pre-encode in the kernel (host sends the mel chunk)")
     ap.add_argument("--int4", action="store_true", help="weight-only INT4 megakernel")
     ap.add_argument("--out", default="results")
     args = ap.parse_args()
@@ -106,20 +107,24 @@ def main():
     model = load(args.model, "cuda", args.fp32)
     consts = capture_constants(model)
     mels, xlen, drop = random_chunks(model, 70, "cuda", seed=5)
-    mk = MegakernelEncoder(model, consts, flags=args.flags, quant=quant)
+    mk = MegakernelEncoder(model, consts, flags=args.flags, quant=quant, pre_kernel=args.pre_kernel)
     c, t, cl = nemo_initial(model, "cuda")
     for x in mels[:40]:
         _, c, t, cl = nemo_step(model, x, xlen, c, t, cl, drop)
     mk.state.load_from_nemo(model, c, t, cl)
-    X = [mk.pre_encode(x, xlen, drop).cpu().numpy().astype(np.float32).copy() for x in mels[40:70]]
+    if args.pre_kernel:      # the host input is the raw mel chunk; the kernel does the subsampling itself
+        X = [mk.mel_input(x).cpu().numpy().astype(np.float32).copy() for x in mels[40:70]]
+    else:
+        X = [mk.pre_encode(x, xlen, drop).cpu().numpy().astype(np.float32).copy() for x in mels[40:70]]
     snap = (mk.state.kv.clone(), mk.state.conv.clone(), mk.state.head.clone())
     torch.cuda.synchronize()
 
     L = lib()
     L.mk_post.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int]
     L.mk_wait.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_longlong]
-    n = mk.TT * mk.D
-    hx, hy, mb = HostBuffer(n), HostBuffer(n), HostBuffer(4, ctypes.c_int)
+    n = mk.x_in.numel()                                  # host input floats (pre-encoded rows, or the mel chunk)
+    hy_n = mk.TT * mk.D
+    hx, hy, mb = HostBuffer(n), HostBuffer(hy_n), HostBuffer(4, ctypes.c_int)
     stream = make_stream()
     gpu = torch.cuda.get_device_name(0)
     slug = "".join(ch for ch in gpu.lower().replace("nvidia", "").replace("geforce", "") if ch.isalnum())
@@ -127,7 +132,7 @@ def main():
     resf = open(outd / "megakernel_persistent.jsonl", "a")
 
     def record(rec):
-        rec.update(gpu=gpu, flags=args.flags, weights=mk.quant, ts=time.strftime("%Y-%m-%dT%H:%M:%S"))
+        rec.update(gpu=gpu, flags=args.flags, weights=mk.quant, pre_kernel=args.pre_kernel, ts=time.strftime("%Y-%m-%dT%H:%M:%S"))
         resf.write(json.dumps(rec) + "\n"); resf.flush()
 
     def restore():

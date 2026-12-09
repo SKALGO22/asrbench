@@ -28,6 +28,7 @@ sys.path.insert(0, str(HERE.parent))
 # Model dimensions: defaults are the 120M EOU model; configure_dims(model) rebinds them (e.g. d_model 1024 for the
 # 600M model) and lib() then builds/loads a library compiled for those dimensions.
 D, DFF, NH, DK, KC, KS, CACHE, TMAX, NSTAGE = 512, 2048, 8, 64, 8, 9, 70, 8, 10
+PE_K = 4352                   # pre-encode Linear input width (subsampling channels x features/8); set by configure_dims
 QG = int(os.environ.get("MK_QG", "128"))   # INT4 group size along K (compiled into the kernel as MK_QG)
 STAGE_NAMES = ["S1 LN+FFN1 up", "S2 FFN1 down", "S3 LN+QKV", "S4 attention", "S5 out-proj+KV commit",
                "S6 LN+PW1+GLU+DWconv", "S7 LN+SiLU+PW2", "S8 LN+FFN2 up", "S9 FFN2 down", "S10 LN out"]
@@ -41,7 +42,7 @@ STAGE_WEIGHT_BYTES = stage_weight_bytes()
 
 def configure_dims(model):
     """Read the layer dimensions from a NeMo FastConformer encoder and rebind the module constants."""
-    global D, DFF, NH, DK, KC, KS, CACHE, TMAX, STAGE_WEIGHT_BYTES
+    global D, DFF, NH, DK, KC, KS, CACHE, TMAX, STAGE_WEIGHT_BYTES, PE_K
     enc = model.encoder
     L0 = enc.layers[0]
     D = int(enc.d_model)
@@ -54,6 +55,8 @@ def configure_dims(model):
     CACHE = int(enc.streaming_cfg.last_channel_cache_size)
     TMAX = 8 if 8 * DFF * 4 <= 72 * 1024 else 4        # activation rows per launch that fit in shared memory
     STAGE_WEIGHT_BYTES = stage_weight_bytes()
+    out = getattr(enc.pre_encode, "out", None)
+    PE_K = int(out.in_features) if out is not None and out.in_features % 256 == 0 else 4352
     assert D == NH * DK and DK % 64 == 0, (D, NH, DK)
     return {"D": D, "DFF": DFF, "NH": NH, "DK": DK, "KS": KS, "CACHE": CACHE, "TMAX": TMAX}
 
@@ -117,7 +120,7 @@ def dequantize(w: torch.Tensor, s: torch.Tensor) -> torch.Tensor:
 
 # ============================================================================== build + ctypes
 def lib_tag():
-    return f"d{D}_f{DFF}_h{NH}_k{KS}_c{CACHE}_t{TMAX}_g{QG}"
+    return f"d{D}_f{DFF}_h{NH}_k{KS}_c{CACHE}_t{TMAX}_g{QG}_p{PE_K}"
 
 
 def build_lib(force: bool = False) -> Path:
@@ -130,7 +133,7 @@ def build_lib(force: bool = False) -> Path:
     nvcc = os.environ.get("NVCC", "nvcc")
     tmp = out.with_suffix(f".tmp{os.getpid()}.so")
     cmd = [nvcc, "-O3", "-std=c++17", "-shared", "-Xcompiler", "-fPIC", "-cudart", "shared", "-lineinfo",
-           f"-DMK_D={D}", f"-DMK_DFF={DFF}", f"-DMK_NH={NH}", f"-DMK_KS={KS}", f"-DMK_CACHE={CACHE}", f"-DMK_TMAX={TMAX}", f"-DMK_QG={QG}",
+           f"-DMK_D={D}", f"-DMK_DFF={DFF}", f"-DMK_NH={NH}", f"-DMK_KS={KS}", f"-DMK_CACHE={CACHE}", f"-DMK_TMAX={TMAX}", f"-DMK_QG={QG}", f"-DMK_PE_K={PE_K}",
            *arch.split(), str(src), "-o", str(tmp)]
     print("[mk] building:", " ".join(cmd), flush=True)
     subprocess.run(cmd, check=True)
@@ -146,7 +149,15 @@ class MKArgs(ctypes.Structure):
                 ("cache_len", ctypes.c_int), ("poll_ns", ctypes.c_int),
                 ("eps", ctypes.c_float), ("fc_factor", ctypes.c_float), ("att_scale", ctypes.c_float),
                 ("B", ctypes.c_int), ("pad_", ctypes.c_int),
-                ("stream_heads", ctypes.c_void_p), ("stream_cache_len", ctypes.c_void_p)]
+                ("stream_heads", ctypes.c_void_p), ("stream_cache_len", ctypes.c_void_p), ("pre", ctypes.c_void_p)]
+
+
+class PreParams(ctypes.Structure):
+    _fields_ = [(n, ctypes.c_void_p) for n in
+                ["w0", "b0", "w1", "b1", "p1", "pb1", "w2", "b2", "p2", "pb2", "w_out", "b_out",
+                 "mel", "a0", "a1", "a2", "a3", "a4"]] + \
+               [(n, ctypes.c_int) for n in ["C", "Tin", "F", "T1", "F1", "T2", "F2", "T3", "F3", "drop"]] + \
+               [("xscale", ctypes.c_float), ("pad_", ctypes.c_int)]
 
 
 FLAG_L2PF, FLAG_FUSE_LN, FLAG_ADJ, FLAG_PERSIST, FLAG_INT8, FLAG_SLEEPY, FLAG_BN, FLAG_INT4 = 1, 2, 8, 16, 32, 64, 128, 256
@@ -163,9 +174,10 @@ def lib():
         L.mk_host_alloc.argtypes = [ctypes.c_size_t, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_void_p)]
         assert L.mk_args_size() == ctypes.sizeof(MKArgs), "MKArgs layout mismatch between C and Python"
         assert L.mk_layer_params_size() == 8 * len(LAYER_FIELDS), "LayerParams layout mismatch"
-        dims = (ctypes.c_int * 7)()
+        dims = (ctypes.c_int * 8)()
         L.mk_dims(dims)
-        assert list(dims) == [D, DFF, NH, KS, CACHE, TMAX, QG], (list(dims), tag)
+        assert list(dims) == [D, DFF, NH, KS, CACHE, TMAX, QG, PE_K], (list(dims), tag)
+        assert L.mk_pre_params_size() == ctypes.sizeof(PreParams), "PreParams layout mismatch"
         _LIBS[tag] = L
     return _LIBS[tag]
 
@@ -351,6 +363,96 @@ def model_scalars(model):
     return {"eps": float(eps.pop()), "fc_factor": float(L0.fc_factor), "att_scale": 1.0 / math.sqrt(DK)}
 
 
+# ============================================================================== pre-encode in the kernel (v10)
+def _causal_out(n):
+    return (n + 3 - 3) // 2 + 1                     # CausalConv2D k=3, s=2: pad 2 before + 1 after
+
+
+PRE_FIELDS = ["w0", "b0", "w1", "b1", "p1", "pb1", "w2", "b2", "p2", "pb2", "w_out", "b_out"]
+PRE_SCRATCH = ["mel", "a0", "a1", "a2", "a3", "a4"]
+
+
+@torch.inference_mode()
+def pack_preencode(model, B, device):
+    """NeMo dw_striding ConvSubsampling -> tensors + geometry for the in-kernel pre-encode (struct PreParams)."""
+    enc = model.encoder
+    pe = enc.pre_encode
+    assert type(pe).__name__ == "ConvSubsampling" and pe.conv2d_subsampling, type(pe).__name__
+    assert (pe._sampling_num, pe._stride, pe._kernel_size, pe._left_padding, pe._right_padding) == (3, 2, 3, 2, 1), \
+        "in-kernel pre-encode implements causal dw_striding x8 (k3 s2)"
+    seq = list(pe.conv)
+    kinds = [type(m).__name__ for m in seq]
+    assert kinds == ["CausalConv2D", "ReLU", "CausalConv2D", "Conv2d", "ReLU", "CausalConv2D", "Conv2d", "ReLU"], kinds
+    c0, dw1, pw1, dw2, pw2 = seq[0], seq[2], seq[3], seq[5], seq[6]
+    C = c0.out_channels
+    assert dw1.groups == C and dw2.groups == C and 4 * C <= 1024, C
+    g = stream_geometry(model)
+    Tin, F, drop = g["T_in"], g["feat"], g["drop"]
+    T1, F1 = _causal_out(Tin), _causal_out(F)
+    T2, F2 = _causal_out(T1), _causal_out(F1)
+    T3, F3 = _causal_out(T2), _causal_out(F2)
+    TK = T3 - drop
+    assert C * F3 == pe.out.in_features == PE_K, (C, F3, pe.out.in_features, PE_K)
+    f32 = lambda t, n: (torch.zeros(n) if t is None else t.detach().float().reshape(-1)).to(device).contiguous()  # noqa: E731
+    t = {"w0": f32(c0.weight, C * 9), "b0": f32(c0.bias, C), "w1": f32(dw1.weight, C * 9), "b1": f32(dw1.bias, C),
+         "p1": f32(pw1.weight, C * C), "pb1": f32(pw1.bias, C), "w2": f32(dw2.weight, C * 9), "b2": f32(dw2.bias, C),
+         "p2": f32(pw2.weight, C * C), "pb2": f32(pw2.bias, C),
+         "w_out": pe.out.weight.detach().to(device=device, dtype=torch.float16).contiguous(), "b_out": f32(pe.out.bias, D)}
+    z = lambda n: torch.zeros(n, dtype=torch.float32, device=device)  # noqa: E731
+    t.update(mel=z(B * Tin * F), a0=z(B * C * T1 * F1), a1=z(B * C * T2 * F2), a2=z(B * C * T2 * F2),
+             a3=z(B * C * TK * F3), a4=z(B * TK * C * F3))
+    xs = getattr(enc.pos_enc, "xscale", None)
+    geo = dict(C=C, Tin=Tin, F=F, T1=T1, F1=F1, T2=T2, F2=F2, T3=T3, F3=F3, drop=drop, TK=TK, B=B,
+               xscale=float(xs) if xs else 1.0)
+    return t, geo
+
+
+def pre_params_struct(t, geo):
+    pp = PreParams()
+    for k in PRE_FIELDS + PRE_SCRATCH:
+        setattr(pp, k, t[k].data_ptr())
+    for k in ["C", "Tin", "F", "T1", "F1", "T2", "F2", "T3", "F3", "drop"]:
+        setattr(pp, k, geo[k])
+    pp.xscale = geo["xscale"]
+    return pp
+
+
+def _cconv3_ref(inp, w9, H, W, To, Fo, t_off=0):
+    """Same index math as cconv3() in mk.cu: out[c, t, f] = sum_ij w[c, i, j] * in[c, 2(t + t_off) + i - 2, 2f + j - 2].
+    inp: (C, H, W) (or (1, H, W) broadcast), w9: (C, 9)."""
+    Cc = w9.shape[0]
+    out = torch.zeros(Cc, To, Fo, dtype=torch.float32, device=w9.device)
+    tt = torch.arange(To, device=w9.device) + t_off
+    ff = torch.arange(Fo, device=w9.device)
+    for i in range(3):
+        r = 2 * tt + i - 2
+        rv = (r >= 0) & (r < H)
+        for j in range(3):
+            c = 2 * ff + j - 2
+            cv = (c >= 0) & (c < W)
+            vals = inp[:, r.clamp(0, H - 1)][:, :, c.clamp(0, W - 1)] * (rv[:, None] & cv[None, :])
+            out += w9[:, i * 3 + j, None, None] * vals
+    return out
+
+
+@torch.inference_mode()
+def reference_preencode(t, geo, mel_btf):
+    """PyTorch replica of pre_encode_stages() (same stage order, index math and layouts). mel_btf: (B, Tin, F).
+    Returns (B*TK, D)."""
+    g = geo
+    C, B = g["C"], mel_btf.shape[0]
+    outs = []
+    for b in range(B):
+        a0 = torch.relu(t["b0"][:, None, None] + _cconv3_ref(mel_btf[b][None].float(), t["w0"].view(C, 9), g["Tin"], g["F"], g["T1"], g["F1"]))
+        a1 = t["b1"][:, None, None] + _cconv3_ref(a0, t["w1"].view(C, 9), g["T1"], g["F1"], g["T2"], g["F2"])
+        a2 = torch.relu(t["pb1"][:, None] + t["p1"].view(C, C) @ a1.reshape(C, -1)).view(C, g["T2"], g["F2"])
+        a3 = t["b2"][:, None, None] + _cconv3_ref(a2, t["w2"].view(C, 9), g["T2"], g["F2"], g["TK"], g["F3"], t_off=g["drop"])
+        a4 = torch.relu(t["pb2"][:, None] + t["p2"].view(C, C) @ a3.reshape(C, -1)).view(C, g["TK"], g["F3"])
+        x = a4.permute(1, 0, 2).reshape(g["TK"], C * g["F3"])          # [frame][c * F3 + f]
+        outs.append((F.linear(x, t["w_out"].float(), t["b_out"]) * g["xscale"]))
+    return torch.cat(outs, 0)
+
+
 # ============================================================================== streaming state
 class MKState:
     """Device-side streaming state for B synchronized streams: per stream a projected K/V ring, conv cache and
@@ -495,7 +597,8 @@ class MegakernelEncoder:
     B > 1 runs B synchronized streams in one launch (activation rows = B * T)."""
 
     def __init__(self, model, consts, threads: int = 256, blocks: Optional[int] = None, timers: bool = False,
-                 use_kernel: bool = True, device="cuda", wdtype=None, flags: int = 2, quant: str = "fp16", B: int = 1):
+                 use_kernel: bool = True, device="cuda", wdtype=None, flags: int = 2, quant: str = "fp16", B: int = 1,
+                 pre_kernel: bool = False):
         self.dims = configure_dims(model)
         self.D, self.CACHE = D, CACHE
         self.model, self.enc, self.consts = model, model.encoder, consts
@@ -522,6 +625,18 @@ class MegakernelEncoder:
         TT = self.TT
         z = lambda *s: torch.zeros(*s, dtype=torch.float32, device=device)  # noqa: E731
         self.x_in, self.x_out = z(TT, D), z(TT, D)
+        # v10: pre-encode inside the kernel; x_in then holds the mel chunk (B, Tin, F)
+        self.pre_kernel = pre_kernel
+        self.pre_dev = None
+        if pre_kernel:
+            assert TT <= 4, "in-kernel pre-encode supports up to 4 activation rows per launch"
+            self.pre_t, self.pre_geo = pack_preencode(model, B, device)
+            assert self.pre_geo["TK"] == self.T, (self.pre_geo, self.T)
+            self.x_in = z(B * self.pre_geo["Tin"] * self.pre_geo["F"])
+            if use_kernel:
+                pp = pre_params_struct(self.pre_t, self.pre_geo)
+                raw = bytes(memoryview(pp))
+                self.pre_dev = torch.tensor(list(raw), dtype=torch.uint8, device=device)
         self.bufs = {"resid0": z(TT, D), "resid1": z(TT, D), "hbuf": z(TT, DFF), "qkv": z(TT, 3 * D), "att": z(TT, D),
                      "ybuf": z(TT, D)}
         self.timers = torch.zeros(self.nl * NSTAGE + 3, dtype=torch.int64, device=device) if timers else None
@@ -530,12 +645,12 @@ class MegakernelEncoder:
             assert threads == 256, "kernel is compiled for 256 threads per block (__launch_bounds__(256))"
             L = lib()
             qw = {"fp16": 0, "int8": 1, "int4": 2}[quant]
-            if L.mk_has_kernel(TT, self.T, qw) != 0:
+            if L.mk_has_kernel(TT, self.T, qw + (8 if pre_kernel else 0)) != 0:
                 raise RuntimeError(f"no kernel instantiated for rows={TT} frames={self.T} quant={quant} "
                                    f"(dims {lib_tag()}); see MKK(...) list in mk.cu")
             check(L.mk_prepare(threads), "mk_prepare")
             per_sm = ctypes.c_int(0)
-            check(L.mk_max_blocks_per_sm(threads, TT, self.T, qw, ctypes.byref(per_sm)), "occupancy")
+            check(L.mk_max_blocks_per_sm(threads, TT, self.T, qw + (8 if pre_kernel else 0), ctypes.byref(per_sm)), "occupancy")
             n_sm = torch.cuda.get_device_properties(0).multi_processor_count
             self.max_blocks = per_sm.value * n_sm
             self.blocks = blocks or n_sm
@@ -577,6 +692,7 @@ class MegakernelEncoder:
         st = self.state
         a.stream_heads = st.heads.data_ptr() if st.heads is not None else None
         a.stream_cache_len = st.cache_lens.data_ptr() if st.cache_lens is not None else None
+        a.pre = self.pre_dev.data_ptr() if self.pre_dev is not None else None
         return a
 
     def layers_step(self, x: Optional[torch.Tensor] = None) -> torch.Tensor:
@@ -584,6 +700,9 @@ class MegakernelEncoder:
         already filled (e.g. by a captured pre-encode graph). Returns (B*T, D) float32 view of the output buffer."""
         if x is None:
             x = self.x_in
+        if self.pre_kernel and not self.use_kernel:        # reference: same pre-encode algorithm, then layers
+            mel = x.view(self.B, self.pre_geo["Tin"], self.pre_geo["F"])
+            x = reference_preencode(self.pre_t, self.pre_geo, mel)
         if not self.use_kernel:
             mask = self._mask()
             head = int(self.state.head[0].item())
@@ -631,11 +750,19 @@ class MegakernelEncoder:
         x, _ = enc.pos_enc(x=x, cache_len=CACHE)
         return x.reshape(-1, x.shape[-1]).float()
 
+    def mel_input(self, mel: torch.Tensor) -> torch.Tensor:
+        """(B, F, Tin) mel chunk -> the flat (B, Tin, F) float32 layout the in-kernel pre-encode reads."""
+        return mel.float().transpose(1, 2).contiguous().view(-1)
+
     @torch.inference_mode()
     def step(self, mel: torch.Tensor, mel_len: torch.Tensor, drop: int) -> torch.Tensor:
         """Full encoder step. Returns encoded (B, D, T) like NeMo's cache_aware_stream_step."""
-        x = self.pre_encode(mel, mel_len, drop)
-        y = self.layers_step(x)
+        if self.pre_kernel:
+            self.x_in.copy_(self.mel_input(mel))
+            y = self.layers_step(self.x_in)
+        else:
+            x = self.pre_encode(mel, mel_len, drop)
+            y = self.layers_step(x)
         out = y.view(self.B, self.T, -1)
         if getattr(self.enc, "out_proj", None) is not None:
             out = self.enc.out_proj(out.to(self.enc.out_proj.weight.dtype)).float()

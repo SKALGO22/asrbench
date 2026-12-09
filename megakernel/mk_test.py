@@ -68,6 +68,7 @@ def main():
     ap.add_argument("--int8", action="store_true", help="weight-only INT8 (per-row scales)")
     ap.add_argument("--int4", action="store_true", help="weight-only INT4 (group-128 scales)")
     ap.add_argument("--batch", type=int, default=1, help="B synchronized streams in one launch")
+    ap.add_argument("--pre-kernel", action="store_true", help="v10: pre-encode (subsampling) inside the megakernel")
     ap.add_argument("--independent", action="store_true",
                     help="with --batch: streams at different points (own ring phase + cache length), each checked "
                          "against its own NeMo B=1 run")
@@ -84,14 +85,15 @@ def main():
           f"masks for cache lengths {sorted(consts['masks'])[:3]}...{sorted(consts['masks'])[-2:]} ({time.time()-t0:.1f}s)")
     mk = MegakernelEncoder(model, consts, threads=args.threads, blocks=args.blocks or None,
                            use_kernel=not args.reference, device=dev, flags=args.flags,
-                           quant=quant, B=args.batch)
+                           quant=quant, B=args.batch, pre_kernel=args.pre_kernel)
     if args.layers:
         mk.nl = args.layers
         mk.layers = mk.layers[:args.layers]
         if mk.use_kernel:
             mk.params = mk.params[:args.layers * len(mk.layers[0])].contiguous()
     print(f"[mk] mode: {'reference (PyTorch)' if args.reference else f'CUDA kernel, grid {mk.blocks} x {mk.threads}'}"
-          f", layers {mk.nl}, flags {args.flags}, weights {quant.upper()}, streams B={B} (rows {mk.TT})")
+          f", layers {mk.nl}, flags {args.flags}, weights {quant.upper()}, streams B={B} (rows {mk.TT})"
+          f", pre-encode {'IN KERNEL' if args.pre_kernel else 'NeMo'}")
 
     if args.independent:
         return independent_test(args, model, mk, dev, B)
@@ -104,7 +106,7 @@ def main():
     # (validates the kernel); the error vs NeMo is the quantization error itself (reported, judged by WER)
     mref = None
     if quant != "fp16" and not args.reference and not args.layers:
-        mref = MegakernelEncoder(model, consts, use_kernel=False, device=dev, quant=quant, B=B)
+        mref = MegakernelEncoder(model, consts, use_kernel=False, device=dev, quant=quant, B=B, pre_kernel=args.pre_kernel)
         mref.state.load_from_nemo(model, c, t, cl)
     worst_k = 0.0
 

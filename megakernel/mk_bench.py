@@ -106,8 +106,14 @@ class NemoGraph:
 QUANT = "fp16"
 
 
+PRE_KERNEL = False
+
+
 def make_mk(model, consts, threads, blocks, timers, xs, xlen, drop, flags=2, B=1):
-    mk = MegakernelEncoder(model, consts, threads=threads, blocks=blocks, timers=timers, flags=flags, quant=QUANT, B=B)
+    mk = MegakernelEncoder(model, consts, threads=threads, blocks=blocks, timers=timers, flags=flags, quant=QUANT, B=B,
+                           pre_kernel=PRE_KERNEL)
+    if PRE_KERNEL:                                       # x_in holds a mel chunk; every timed launch re-reads it
+        mk.x_in.copy_(mk.mel_input(xs[40][:1].expand(B, -1, -1)))
     c, t, cl = nemo_initial(model, "cuda")
     for x in xs[:40]:
         _, c, t, cl = nemo_step(model, x[:1], xlen[:1], c, t, cl, drop)
@@ -132,12 +138,15 @@ def main():
     ap.add_argument("--int8", action="store_true", help="weight-only INT8 megakernel")
     ap.add_argument("--int4", action="store_true", help="weight-only INT4 megakernel (group-128)")
     ap.add_argument("--no-baseline", action="store_true", help="skip the NeMo CUDA Graph baseline")
+    ap.add_argument("--pre-kernel", action="store_true", help="v10: pre-encode inside the megakernel (step = 1 launch)")
     ap.add_argument("--cudnn-bench", action="store_true", help="torch.backends.cudnn.benchmark = True (affects NeMo baseline and pre-encode)")
     ap.add_argument("--out", default="results")
     args = ap.parse_args()
     torch.backends.cuda.matmul.allow_tf32 = False
-    global QUANT
+    global QUANT, PRE_KERNEL
     QUANT = "int4" if args.int4 else ("int8" if args.int8 else "fp16")
+    PRE_KERNEL = args.pre_kernel
+    print(f"[mk ] pre-encode: {'in the megakernel' if PRE_KERNEL else 'NeMo (CUDA Graph)'}")
     print(f"[mk ] weights: {QUANT}")
     if args.cudnn_bench:
         torch.backends.cudnn.benchmark = True
@@ -158,7 +167,7 @@ def main():
     weight_bytes = int(weight_bytes * {"fp16": 1, "int8": 0.5, "int4": 0.25}[QUANT])
 
     def record(rec):
-        rec.update(gpu=gpu, precision=prec, weights=QUANT, cudnn_benchmark=bool(args.cudnn_bench), ts=time.strftime("%Y-%m-%dT%H:%M:%S"))
+        rec.update(gpu=gpu, precision=prec, weights=QUANT, pre_kernel=PRE_KERNEL, model=args.model, cudnn_benchmark=bool(args.cudnn_bench), ts=time.strftime("%Y-%m-%dT%H:%M:%S"))
         resf.write(json.dumps(rec) + "\n"); resf.flush()
 
     # baseline: NeMo CUDA Graph (full step)
@@ -206,12 +215,20 @@ def main():
         bw = weight_bytes / rl["gpu_us"]["p50"] / 1e3
         print(f"[mk ] layers  grid {bl:4d} x {th:3d} f{args.flags}   wall p50 {rl['wall_us']['p50']:7.0f} us  p99 {rl['wall_us']['p99']:7.0f}"
               f"  gpu p50 {rl['gpu_us']['p50']:7.0f}  eff {bw:5.0f} GB/s")
-        record({"kind": "mk_layers", "threads": th, "blocks": bl, "flags": args.flags, "eff_weight_gbs": bw, **rl})
-        pe = PreEncodeGraph(mk, xlen, drop, geo["feat"], geo["T_in"])
+        record({"kind": "mk_layers" if not PRE_KERNEL else "mk_step_prekernel", "threads": th, "blocks": bl,
+                "flags": args.flags, "eff_weight_gbs": bw, **rl})
+        if PRE_KERNEL:
+            print(f"[mk ] (pre-encode in kernel: the line above IS the full encoder step, one launch)")
+            pe = lambda: None  # noqa: E731
 
-        def full_step():
-            pe()
-            mk.layers_step()
+            def full_step():
+                mk.layers_step()
+        else:
+            pe = PreEncodeGraph(mk, xlen, drop, geo["feat"], geo["T_in"])
+
+            def full_step():
+                pe()
+                mk.layers_step()
         for _ in range(30):
             full_step()
         rs = time_fn(full_step, args.iters)

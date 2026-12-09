@@ -9,6 +9,7 @@ One steady-state cache-aware encoder step (pre-encode + all layers + cache updat
   trt-fp16-graph                       ... enqueue captured in a CUDA Graph
   nemo-graph                           NeMo eager step captured in one CUDA Graph (FP16) - the Eval 2 baseline
   mk-fp16 / mk-int8 / mk-int4          pre-encode CUDA Graph + megakernel (one cooperative launch)
+  mk-fp16-pre / mk-int4-pre            v10: pre-encode inside the megakernel (the whole step is ONE launch)
 Every variant runs in its own subprocess (a crashing EP cannot take the sweep down). Timing per step includes the
 device-to-device copy of the new caches into the inputs for the vendor stacks (the megakernel updates in place).
 Parity: encoder output vs NeMo FP32 eager, 20 consecutive chunks from the same warmed caches.
@@ -42,7 +43,7 @@ from mk_test import load  # noqa: E402
 IN_NAMES = ["audio_signal", "length", "cache_last_channel", "cache_last_time", "cache_last_channel_len"]
 OUT_NAMES = ["encoded", "encoded_len", "cache_last_channel_next", "cache_last_time_next", "cache_last_channel_next_len"]
 NP = {torch.float32: np.float32, torch.float16: np.float16, torch.int64: np.int64, torch.int32: np.int32}
-ALL = ["nemo-graph", "mk-fp16", "mk-int8", "mk-int4", "ort-cuda-fp32", "ort-cuda-fp16", "ort-cuda-fp16-graph", "ort-trt-fp16",
+ALL = ["nemo-graph", "mk-fp16", "mk-int8", "mk-int4", "mk-fp16-pre", "mk-int4-pre", "ort-cuda-fp32", "ort-cuda-fp16", "ort-cuda-fp16-graph", "ort-trt-fp16",
        "ort-trt-fp16-graph", "trt-fp32", "trt-fp16", "trt-fp16-graph"]
 
 
@@ -311,7 +312,8 @@ def run_variant(args, variant):
                     outs.append(o.float().cpu())
             else:
                 quant = variant.split("-")[1]
-                mk = MegakernelEncoder(model, consts, quant=quant)
+                pre_k = variant.endswith("-pre")               # v10: pre-encode inside the kernel
+                mk = MegakernelEncoder(model, consts, quant=quant, pre_kernel=pre_k)
                 c, t, cl = st.snapshot()
                 mk.state.load_from_nemo(model, c, t, cl)
                 snap = (mk.state.kv_all.clone(), mk.state.conv_all.clone(), mk.state.head.clone(), mk.state.cache_len)
@@ -320,13 +322,19 @@ def run_variant(args, variant):
                     outs.append(mk.step(x.to(dev), st.xlen, st.drop).float().cpu())
                 mk.state.kv_all.copy_(snap[0]); mk.state.conv_all.copy_(snap[1]); mk.state.head.copy_(snap[2])
                 mk.state.cache_len = mkr.CACHE
-                geo = stream_geometry(model)
-                pe = PreEncodeGraph(mk, st.xlen, st.drop, geo["feat"], geo["T_in"])
-                pe.mel.copy_(st.x)
+                if pre_k:
+                    mk.x_in.copy_(mk.mel_input(st.x))
 
-                def step():
-                    pe()
-                    mk.layers_step()
+                    def step():
+                        mk.layers_step()
+                else:
+                    geo = stream_geometry(model)
+                    pe = PreEncodeGraph(mk, st.xlen, st.drop, geo["feat"], geo["T_in"])
+                    pe.mel.copy_(st.x)
+
+                    def step():
+                        pe()
+                        mk.layers_step()
                 rec["weight_bytes"] = mk.weight_bytes()
         else:
             # vendor stacks: ONNX graph from the FP32 model (ORT CUDA fp16 from an FP16 model)

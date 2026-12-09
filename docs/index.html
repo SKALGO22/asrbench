@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Persistent Megakernels for Streaming ASR</title>
+<meta name="description" content="A single persistent GPU kernel that runs the whole streaming speech-recognition encoder step: about 2x faster than TensorRT and up to 3.3x faster than NeMo with CUDA Graphs, with unchanged transcripts.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #1c2230; --navy: #14213d; --paper: #f6f4ef; --card: #fbfbf8; --line: #e1ddd3;
+    --muted: #5d6470; --orange: #e07a1f; --orange-text: #b5540c; --blue: #2f5d8a; --green: #2c6b4a;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.65 Inter, system-ui, -apple-system, "Segoe UI", Arial, sans-serif; }
+  a { color: var(--blue); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 24px; }
+  header.hero { background: var(--navy); color: #f3f1ea; padding: 72px 0 56px; }
+  .eyebrow { font-size: 13px; font-weight: 600; letter-spacing: 2.5px; text-transform: uppercase; color: #f0a35e; margin: 0 0 14px; }
+  h1, h2, h3 { font-family: "Space Grotesk", Inter, Arial, sans-serif; line-height: 1.15; }
+  h1 { font-size: clamp(34px, 6vw, 54px); margin: 0 0 18px; }
+  .lede { font-size: 20px; color: #c9cfdb; max-width: 760px; margin: 0 0 24px; }
+  .authors { color: #c9cfdb; font-size: 15px; margin: 0 0 28px; }
+  .btns { display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn { display: inline-block; padding: 11px 20px; border-radius: 999px; background: #f3f1ea; color: var(--navy); font-weight: 600; text-decoration: none; font-size: 15px; }
+  .btn.alt { background: transparent; color: #f3f1ea; border: 1.5px solid #5b6a8c; }
+  nav.toc { position: sticky; top: 0; z-index: 5; background: rgba(246,244,239,.95); border-bottom: 1px solid var(--line); backdrop-filter: blur(6px); }
+  nav.toc .wrap { display: flex; gap: 22px; overflow-x: auto; padding-top: 12px; padding-bottom: 12px; white-space: nowrap; }
+  nav.toc a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 600; }
+  nav.toc a:hover { color: var(--ink); }
+  section { padding: 56px 0 8px; }
+  h2 { font-size: 32px; margin: 0 0 16px; color: var(--navy); }
+  h3 { font-size: 21px; margin: 32px 0 8px; color: var(--navy); }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin: 8px 0 8px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 18px 16px; }
+  .stat .n { font-family: "Space Grotesk", Inter, sans-serif; font-size: 34px; font-weight: 700; color: var(--orange-text); line-height: 1.1; }
+  .stat .t { font-size: 14px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
+  figure { margin: 24px 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  figure img { width: 100%; height: auto; display: block; }
+  figure img.narrow { max-width: 620px; margin: 0 auto; }
+  figcaption { font-size: 14px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; margin: 16px 0; background: var(--card); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: #ece9e1; font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.ours td { background: #fdf1e5; font-weight: 600; }
+  .callout { background: var(--card); border-left: 5px solid var(--orange); border-radius: 0 12px 12px 0; padding: 16px 20px; margin: 20px 0; }
+  .callout p { margin: 0; }
+  ol.steps { padding-left: 22px; }
+  ol.steps li { margin-bottom: 10px; }
+  pre { background: #1d2433; color: #e8e6df; padding: 16px 18px; border-radius: 12px; overflow-x: auto; font: 13.5px/1.6 "JetBrains Mono", Consolas, monospace; }
+  code { font-family: "JetBrains Mono", Consolas, monospace; font-size: 0.9em; background: #ece9e1; padding: 1px 5px; border-radius: 5px; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  .tablewrap { overflow-x: auto; margin: 16px 0; }
+  .tablewrap table { margin: 0; min-width: 560px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .takeaways li { margin-bottom: 10px; }
+  footer { margin-top: 56px; padding: 32px 0 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  @media (max-width: 760px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .two { grid-template-columns: 1fr; }
+    .stat .n { font-size: 24px; }
+    nav.toc .wrap { gap: 16px; }
+    body { font-size: 16px; }
+    th, td { padding: 7px 8px; font-size: 14px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <p class="eyebrow">Course project · Programming AI Accelerators · IIIT Hyderabad</p>
+    <h1>Persistent Megakernels for Streaming Speech Recognition</h1>
+    <p class="lede">We run the entire encoder step of a streaming speech recognizer — subsampling and all 17 Conformer layers — as <b>one persistent GPU kernel</b>. It is about <b>2× faster than TensorRT</b>, up to <b>3.3× faster than NeMo with CUDA Graphs</b>, and leaves the transcripts unchanged.</p>
+    <p class="authors">Sushant Kumar · Adithya AC · B Gowri Sathwik</p>
+    <div class="btns">
+      <a class="btn" href="https://github.com/SKALGO22/asrbench">Code on GitHub</a>
+      <a class="btn alt" href="https://drive.google.com/file/d/1vgV6MJqpm-LKxlerqU0JgL9-FPpFYFc4/view?usp=sharing">Slides</a>
+      <a class="btn alt" href="https://drive.google.com/file/d/1yHvls20Z6N9QWjeP3PSOFFaONuIhueM4/view?usp=sharing">Video (10 min)</a>
+    </div>
+  </div>
+</header>
+
+<nav class="toc"><div class="wrap">
+  <a href="#tldr">TL;DR</a><a href="#problem">Problem</a><a href="#approach">Approach</a><a href="#results">Results</a>
+  <a href="#accuracy">Accuracy</a><a href="#takeaways">Takeaways</a><a href="#try">Try it</a><a href="#limits">Limits &amp; next steps</a>
+</div></nav>
+
+<main class="wrap">
+
+<section id="tldr">
+  <h2>TL;DR</h2>
+  <div class="stats">
+    <div class="stat"><div class="n">~2×</div><div class="t">faster than TensorRT FP16 on three GPUs (RTX A6000: 2.08 → 1.05 ms)</div></div>
+    <div class="stat"><div class="n">3.28×</div><div class="t">faster than NeMo + CUDA Graph (RTX 6000 Ada, INT4 weights: 0.57 ms)</div></div>
+    <div class="stat"><div class="n">1 launch</div><div class="t">per 160 ms audio chunk, pre-encode included</div></div>
+    <div class="stat"><div class="n">3.86% = 3.86%</div><div class="t">WER on LibriSpeech test-clean, same as NeMo</div></div>
+  </div>
+  <figure>
+    <img src="assets/landscape.png" alt="Bar chart, ms per chunk on the L40S, log scale: PyTorch eager 14.03, ONNX Runtime 4.98, torch.compile 4.47, NeMo + CUDA Graph 2.06, torch.compile reduce-overhead 1.81, fused conv + CUDA Graph 1.69, TensorRT FP16 1.61, TensorRT FP16 + CUDA Graph 1.09, megakernel FP16 0.84, megakernel INT4 0.64; hardware floor 0.30 ms">
+    <figcaption>One streaming encoder step on an NVIDIA L40S. Grey and blue bars are standard ways to run the model; orange is ours. PyTorch eager, ONNX Runtime, the torch.compile modes and the fused-conv baseline were measured in our first evaluation; NeMo + CUDA Graph, TensorRT and the megakernel in the final one, on the same GPU.</figcaption>
+  </figure>
+</section>
+
+<section id="problem">
+  <h2>The problem: a tiny chunk every 160 ms</h2>
+  <p>A streaming speech recognizer cannot wait for the speaker to finish. It processes audio in small chunks as they arrive. We study NVIDIA's <a href="https://huggingface.co/nvidia/parakeet_realtime_eou_120m-v1">parakeet realtime EOU 120M</a>, a cache-aware FastConformer: every <b>160 ms</b> of audio becomes just <b>two new encoder frames</b>, and the encoder runs 17 Conformer layers on them, attending to a cache of the last 70 frames and keeping a convolution cache.</p>
+  <p>With only two frames, every weight is read from memory once and used twice, so the work is entirely <b>memory-bound</b>. The hardware floor is the time to read the weights once: about <b>0.3 ms</b> on an L40S (≈ 219 MB of FP16 weights at ≈ 740 GB/s).</p>
+  <p>Real systems are nowhere near that floor. When we profiled the standard stack, PyTorch launched <b>955 GPU kernels per chunk</b>. In eager mode the GPU was busy only 12% of the time, waiting on Python and the CUDA driver. CUDA Graphs remove the launch overhead, but a chunk still took about 2 ms: each tiny kernel spends ~2 µs starting up, waiting for its first data and draining, for ~0.3 µs of useful memory traffic.</p>
+  <figure>
+    <img class="narrow" src="assets/profile.png" alt="Profile of one chunk: PyTorch eager runs 955 kernels with the GPU busy 12% of the time; torch.compile reduce-overhead 577 kernels at 70% busy; CUDA Graph 955 kernels at 95% busy">
+    <figcaption>Where the time goes in one chunk (L40S, FP16). Even when the GPU is "95% busy", most of that time is kernels starting and stopping.</figcaption>
+  </figure>
+  <div class="callout"><p><b>Thesis.</b> The cost is the kernel <i>boundaries</i>, not the math. Remove the boundaries: run the whole encoder step as one persistent kernel.</p></div>
+</section>
+
+<section id="approach">
+  <h2>Approach: one kernel for the whole step</h2>
+  <figure>
+    <img src="assets/system.png" alt="System: audio in 160 ms chunks goes through the NeMo streaming buffer (25 log-mel frames) into the megakernel, which runs subsampling plus 17 Conformer layers in one launch with 84 resident blocks, then into NeMo's RNN-T decoder to text. Streaming state (projected K/V ring, conv cache, NeMo-format input ring) stays on the GPU. The first and short last chunk run through NeMo with exact state conversion. The kernel runs launch-per-chunk or persistent, with FP16, INT8 or INT4 weights.">
+    <figcaption>Where the megakernel sits. NeMo keeps the audio front end and the RNN-T decoder; everything from the log-mel chunk to the encoder output is one launch. The streaming state lives on the GPU and can be converted to and from NeMo's format exactly.</figcaption>
+  </figure>
+
+  <h3>1. One cooperative launch, stages separated by grid barriers</h3>
+  <p>The kernel is launched with <code>cudaLaunchCooperativeKernel</code>, one 256-thread block per SM (84 blocks on an A6000). Each Conformer layer is <b>nine stages</b>: FFN up, FFN down, the fused Q|K|V projection, attention, output projection, the convolution module in two stages, and the second FFN. A stage needs the complete output of the previous one, so stages are separated by a grid-wide barrier (<code>grid.sync()</code>). That is 153 barriers per chunk in place of 955 kernel boundaries, and every stage uses <b>every SM</b>.</p>
+  <figure>
+    <img src="assets/anatomy.png" alt="Anatomy of one launch: 17 layers back to back, each of 9 stages separated by grid-wide barriers, every stage spread across all 84 SMs × 8 warps">
+    <figcaption>Anatomy of one launch. Each coloured stage is spread over all 84 SMs × 8 warps; the thin bars are grid-wide barriers.</figcaption>
+  </figure>
+
+  <h3>2. Getting every byte moving at once</h3>
+  <ul>
+    <li><b>Row dealing.</b> The rows of every weight matrix are dealt round-robin to all 672 warps. Each warp issues the loads for <i>all</i> of its rows before doing any arithmetic, so a stage pays roughly one memory round trip instead of one per row.</li>
+    <li><b>Redundant LayerNorm.</b> Every block recomputes the LayerNorm of the (tiny, 2 × 512) residual itself. That is cheaper than a barrier to share it.</li>
+    <li><b>Fused epilogues.</b> Bias, SiLU, residual adds, the GLU, the depthwise convolution and its cache update are fused into the stage that produces their input.</li>
+  </ul>
+
+  <h3>3. Streaming attention without re-projecting the cache</h3>
+  <p>NeMo caches attention <i>inputs</i> and re-projects all 70 cached frames to keys and values on every chunk. We keep a <b>ring buffer of already-projected keys and values</b>, so each chunk projects only its 2 new frames. Attention for one query over 72 keys is split across blocks in the style of <a href="https://crfm.stanford.edu/2023/10/12/flashdecoding.html">Flash-Decoding</a>: each block produces a partial (max, sum, output), and the next stage merges them while loading its input, with no extra barrier. Relative positional terms, masking and the cache-length logic replicate NeMo exactly.</p>
+  <figure>
+    <img src="assets/splitk.png" alt="Split-K attention: the 72 keys of one head and one query are split across 4 blocks of about 18 keys; each produces m, l and o; stage 5 merges the partials while loading its input">
+    <figcaption>Split-K attention: four blocks each take ~18 of the 72 keys; the merge is folded into the next stage.</figcaption>
+  </figure>
+
+  <h3>4. The whole step: pre-encode inside the kernel</h3>
+  <p>The final version also runs NeMo's subsampling inside the kernel: a causal 3×3 stride-2 convolution, two depthwise + pointwise pairs and a 4352 → 512 projection, as five extra stages that read the raw 25 × 128 log-mel chunk. The host now hands the kernel audio features and gets encoder output back: <b>one launch per chunk</b>.</p>
+
+  <h3>5. Persistent mode: launched once, never exits</h3>
+  <p>In persistent mode the kernel stays resident. The CPU writes each chunk into pinned (zero-copy) host memory and bumps a sequence number in a small mailbox. Only one thread on the GPU reads the mailbox over PCIe and relays the command into device memory; the rest of the GPU waits, either spinning in the grid barrier (lowest latency) or sleeping 1 µs between polls (lower power). Then all blocks run the step, write the output, set <code>done</code> and wait again.</p>
+  <figure>
+    <img src="assets/persistent.png" alt="Persistent mode: the CPU writes the mel chunk and increments seq in pinned host memory; on the GPU, one resident kernel launched once: block 0 thread 0 polls the mailbox and relays the command, 83 other blocks spin or sleep 1 microsecond, then all 84 blocks run pre-encode plus 17 layers, write the output and set done, then loop">
+    <figcaption>The persistent kernel and its mailbox.</figcaption>
+  </figure>
+
+  <h3>6. Exactness, quantization, batching, other models</h3>
+  <ul>
+    <li><b>Exact hand-back.</b> Besides its own projected caches, the kernel maintains NeMo's cache format, so the state can move between NeMo and the megakernel at any chunk. The first and the short last chunk of an utterance run through NeMo.</li>
+    <li><b>Weights.</b> FP16 by default, with FP32 arithmetic. Optional weight-only <b>INT8</b> (per-row scales) and <b>INT4</b> (one scale per 128 weights, with the clipping range chosen to minimise error).</li>
+    <li><b>Batching.</b> Up to 4 streams per launch (2 for the 600M model), each with its own caches, ring position and cache length, so streams that started at different times can share a launch.</li>
+    <li><b>Other model sizes.</b> Model dimensions are compile-time constants read from the NeMo checkpoint, so the same source runs the 600M-parameter <a href="https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b">nemotron-speech-streaming-en-0.6b</a> (24 layers, d = 1024).</li>
+  </ul>
+</section>
+
+<section id="results">
+  <h2>Results</h2>
+  <p>All latencies are the median (p50) for one full encoder step at batch 1, steady state (full caches). GPUs: RTX A6000 (Ampere, 6 MB L2), L40S and RTX 6000 Ada (Ada, 96 MB L2).</p>
+
+  <h3>Against the state of the art: about 2× faster than TensorRT</h3>
+  <p>We exported NeMo's streaming step to ONNX and built TensorRT engines (FP32 and FP16), and also replayed the TensorRT engine inside a CUDA Graph, its fastest configuration. The megakernel is about <b>2× faster than TensorRT FP16</b> on all three GPUs, 1.2–1.3× faster than TensorRT's best case, and 2.2–2.5× faster than NeMo with CUDA Graphs. ONNX Runtime's CUDA provider took over 30 ms on the A6000 in our setup.</p>
+  <figure>
+    <img src="assets/sota.png" alt="Grouped bars, ms per chunk. RTX A6000: NeMo + CUDA Graph 2.33, TensorRT FP16 2.08, TensorRT FP16 + CUDA Graph 1.28, megakernel 1.05. L40S: 2.06, 1.61, 1.09, 0.84. RTX 6000 Ada: 1.88, 1.53, 1.02, 0.78">
+    <figcaption>Full encoder step, 120M model, FP16, batch 1, each GPU measured in one session.</figcaption>
+  </figure>
+  <div class="tablewrap"><table>
+    <tr><th>GPU</th><th class="num">NeMo + CUDA Graph</th><th class="num">TensorRT FP16</th><th class="num">TensorRT FP16 + Graph</th><th class="num">Megakernel</th><th class="num">vs TensorRT FP16</th></tr>
+    <tr><td>RTX A6000</td><td class="num">2.33 ms</td><td class="num">2.08 ms</td><td class="num">1.28 ms</td><td class="num"><b>1.05 ms</b></td><td class="num"><b>1.98×</b></td></tr>
+    <tr><td>L40S</td><td class="num">2.06 ms</td><td class="num">1.61 ms</td><td class="num">1.09 ms</td><td class="num"><b>0.84 ms</b></td><td class="num"><b>1.93×</b></td></tr>
+    <tr><td>RTX 6000 Ada</td><td class="num">1.88 ms</td><td class="num">1.53 ms</td><td class="num">1.02 ms</td><td class="num"><b>0.78 ms</b></td><td class="num"><b>1.96×</b></td></tr>
+  </table></div>
+
+  <h3>Moving the pre-encode inside: the whole step in one launch</h3>
+  <figure>
+    <img src="assets/onelaunch.png" alt="Full step before and after: RTX A6000 1.12 ms (NeMo pre-encode plus megakernel layers) to 1.05 ms as one launch; L40S 0.91 to 0.84 ms; RTX 6000 Ada 0.84 to 0.78 ms">
+    <figcaption>Pre-encode as a separate CUDA Graph plus the layer kernel (top bars) vs everything in one launch (orange): 7–9% faster on every GPU.</figcaption>
+  </figure>
+
+  <h3>Low-bit weights on GPUs with a 96 MB L2</h3>
+  <p>On the A6000, quantized weights barely help: INT8 saves nothing and INT4 about 7%, because the kernel there is limited by barrier latency rather than bytes. On the Ada GPUs, where the 51 MB INT4 model fits in the 96 MB L2, it pays: INT4 saves 23–27% of layer time on the 120M model and 35–36% on the 600M model. The best result is <b>0.57 ms per step on the RTX 6000 Ada, 3.28× faster than NeMo</b>.</p>
+  <figure>
+    <img src="assets/lowbit.png" alt="Layer time saved versus FP16. 120M model: A6000 INT8 -2%, INT4 +7%; L40S INT8 +10%, INT4 +23%; RTX 6000 Ada INT8 +15%, INT4 +27%. 600M model: A6000 0% and +8%; L40S +21% and +35%; RTX 6000 Ada +22% and +36%">
+    <figcaption>Layer time saved by INT8 and INT4 weights relative to FP16, layers only, batch 1.</figcaption>
+  </figure>
+
+  <h3>A 5× larger model</h3>
+  <p>The same kernel source runs NVIDIA's 600M streaming model (24 layers, d = 1024, 4.6× the weights): <b>1.5× faster than NeMo</b> in FP16 on the A6000 and 1.65× on Ada, also faster than TensorRT FP16 (3.35 vs 3.86 ms on the A6000), and up to <b>2.48×</b> with INT4 on Ada. Because this model moves far more bytes per chunk, low-bit weights help more.</p>
+  <figure>
+    <img src="assets/model600.png" alt="600M model, speedup over NeMo + CUDA Graph. RTX A6000: FP16 1.51x, INT8 1.50x, INT4 1.61x. L40S: 1.65x, 2.07x, 2.47x. RTX 6000 Ada: 1.64x, 2.07x, 2.48x">
+    <figcaption>600M model, full-step speedup over NeMo + CUDA Graph.</figcaption>
+  </figure>
+
+  <h3>Serving many streams (both sides batched)</h3>
+  <p>NeMo runs N streams as one batched CUDA Graph; the megakernel takes up to 4 streams per launch and launches as many groups as needed. At 1 stream the megakernel is 2× faster at half the energy per chunk; at 2 streams 1.4×; at 4 streams 1.45× on Ada GPUs. Beyond 4 streams per launch, NeMo's batched tensor-core matrix multiplies win on throughput: the megakernel is a latency engine for a few live sessions per GPU. Even 64 concurrent streams fit in 49 ms per 160 ms tick.</p>
+  <figure>
+    <img src="assets/serving.png" alt="Time to serve all N streams versus N on the RTX A6000, log scales: NeMo batched 2.4 ms at N=1 to 8.9 ms at N=64; megakernel batched 1.17 ms at N=1, 1.99 ms at N=2, 3.07 ms at N=4, 49 ms at N=64; both under the 160 ms real-time limit">
+    <figcaption>Time to serve one chunk for every one of N concurrent streams, RTX A6000, 120M model.</figcaption>
+  </figure>
+
+  <h3>The cost of staying resident: power vs latency</h3>
+  <p>We measured board energy with NVML's energy counter at real-time pace (one chunk every 160 ms). Launching per chunk draws 110 W. A resident kernel spinning in its barrier draws 133 W (+23 W) for the best tail latency. Letting the waiting blocks sleep 1 µs between polls cuts the extra cost to <b>+13 W</b> while keeping p99 latency <b>7% better</b> than launching per chunk. The computation itself costs 0.20 J per chunk, half of NeMo's 0.40 J.</p>
+  <figure>
+    <img src="assets/energy.png" alt="Board power versus p99 latency at real-time pace on the RTX A6000: NeMo + CUDA Graph 113 W, 2.59 ms; launch per chunk 110 W, 1.19 ms; persistent spin 133 W, 1.10 ms; persistent 1 microsecond sleep 123 W, 1.11 ms; persistent 20 microsecond sleep 122 W, 1.15 ms; idle 77 W">
+    <figcaption>Average board power vs p99 latency, one chunk every 160 ms, RTX A6000.</figcaption>
+  </figure>
+</section>
+
+<section id="accuracy">
+  <h2>Accuracy</h2>
+  <p>Every configuration is checked against NeMo chunk by chunk, and end to end with streaming word error rate (WER) on LibriSpeech.</p>
+  <div class="tablewrap"><table>
+    <tr><th>Model · weights</th><th>Test set</th><th class="num">NeMo WER</th><th class="num">Megakernel WER</th><th class="num">Transcripts changed</th></tr>
+    <tr class="ours"><td>120M · FP16, one launch</td><td>test-clean (2,620)</td><td class="num">3.86%</td><td class="num">3.86%</td><td class="num">2</td></tr>
+    <tr><td>120M · INT4</td><td>test-clean (2,620)</td><td class="num">3.86%</td><td class="num">4.29%</td><td class="num">809</td></tr>
+    <tr><td>120M · INT4</td><td>test-other (2,939)</td><td class="num">8.09%</td><td class="num">9.37%</td><td class="num">1,420</td></tr>
+    <tr class="ours"><td>600M · FP16</td><td>test-clean (500)</td><td class="num">2.25%</td><td class="num">2.25%</td><td class="num">0</td></tr>
+    <tr><td>600M · INT8</td><td>test-clean (500)</td><td class="num">2.25%</td><td class="num">2.23%</td><td class="num">7</td></tr>
+    <tr><td>600M · INT4</td><td>test-clean (500)</td><td class="num">2.25%</td><td class="num">2.23%</td><td class="num">77</td></tr>
+  </table></div>
+  <p>With FP16 weights the megakernel reproduces NeMo's transcripts. The larger model tolerates INT4 with no loss; the 120M model loses about 0.4 WER points with plain round-to-nearest INT4.</p>
+</section>
+
+<section id="takeaways">
+  <h2>Takeaways</h2>
+  <ol class="takeaways">
+    <li><b>For small-batch streaming inference, kernel boundaries are the bottleneck.</b> Removing them beats operator fusion: one launch per chunk is about 2× faster than TensorRT and 2.2–2.5× faster than NeMo with CUDA Graphs, with identical transcripts.</li>
+    <li><b>The whole step fits in one kernel.</b> Subsampling, 17 Conformer layers and all streaming state run in a single launch, and the kernel can stay resident.</li>
+    <li><b>Low-bit weights pay where the model fits in cache.</b> On 96 MB-L2 GPUs INT4 brings a step to 0.57 ms (3.28× NeMo); on a 6 MB-L2 GPU it hardly helps, because barrier latency dominates.</li>
+    <li><b>It generalises.</b> The same source gives 1.5–2.5× on a 5× larger model.</li>
+    <li><b>It is a latency engine.</b> It wins up to its batch limit (4 streams per launch) and stays real-time to 64 streams, but batched tensor-core GEMMs win on raw throughput beyond that.</li>
+    <li><b>Residency is cheap if you let the GPU nap.</b> A 1 µs sleep while waiting cuts the residency cost from +23 W to +13 W and keeps a better tail latency than launching per chunk.</li>
+  </ol>
+  <p>To our knowledge this is the first megakernel for a cache-aware streaming speech encoder. Related persistent-kernel work targets recurrent networks (<a href="https://proceedings.mlr.press/v48/diamos16.html">Persistent RNNs</a>, 2016) and LLM decoding (Hazy Research's <a href="https://hazyresearch.stanford.edu/blog/2025-05-27-no-bubbles">“No Bubbles”</a> and CMU's <a href="https://github.com/mirage-project/mirage">Mirage Persistent Kernel</a>, 2025).</p>
+</section>
+
+<section id="try">
+  <h2>Try it</h2>
+  <p>The kernel and all experiment scripts are in the <a href="https://github.com/SKALGO22/asrbench"><code>megakernel/</code> folder of the repository</a>. You need an NVIDIA GPU (tested on sm_86 and sm_89), the CUDA toolkit (<code>nvcc</code>), PyTorch and NeMo; the first run compiles the kernel library for your model and GPU.</p>
+<pre><code>git clone https://github.com/SKALGO22/asrbench && cd asrbench
+export NVCC=$(which nvcc) MK_ARCH="-gencode=arch=compute_86,code=sm_86"   # sm_89 for Ada GPUs
+
+python megakernel/mk_test.py --pre-kernel           # parity vs NeMo, chunk by chunk
+python megakernel/mk_bench.py --pre-kernel --stages # latency + per-stage breakdown vs NeMo + CUDA Graph
+python megakernel/mk_vendor.py                      # vs TensorRT / ONNX Runtime (needs tensorrt-cu12, onnxruntime-gpu)
+python megakernel/mk_persist.py --pre-kernel        # persistent kernel vs launch per chunk
+python megakernel/mk_wer.py --pre-kernel            # streaming WER on LibriSpeech test-clean
+python megakernel/mk_test.py --model nemotron600m   # the 600M model
+bash megakernel/run_eval3.sh all                    # every experiment on this page</code></pre>
+  <p>Options shared by the scripts: <code>--int8</code> / <code>--int4</code> for quantized weights, <code>--batch N</code> for several streams per launch, <code>--model nemotron600m</code> for the larger model. See <code>megakernel/README.md</code> for the version history and design notes.</p>
+</section>
+
+<section id="limits">
+  <h2>Limits and next steps</h2>
+  <ul>
+    <li><b>Barriers are now the main cost.</b> 153 grid barriers per chunk at ~2.5 µs each make up a large part of the remaining time. Neighbour-only synchronisation and merging stages would cut them.</li>
+    <li><b>Batch ceiling.</b> Activations live in shared memory, which caps a launch at 4 streams (2 for the 600M model). Tensor-core tiles inside the kernel would let one launch serve dozens of streams.</li>
+    <li><b>INT4 on small models.</b> Plain round-to-nearest INT4 costs the 120M model 0.4 WER points; calibrated scales (AWQ- or GPTQ-style) should close that.</li>
+    <li><b>The rest of the recognizer.</b> The RNN-T decoder still runs in NeMo. Moving it into the same persistent kernel would keep the whole recognizer resident.</li>
+  </ul>
+</section>
+
+<footer>
+  <p>Sushant Kumar, Adithya AC and B Gowri Sathwik · Programming AI Accelerators, IIIT Hyderabad, 2026.<br>
+  <a href="https://github.com/SKALGO22/asrbench">Code</a> · <a href="https://drive.google.com/file/d/1vgV6MJqpm-LKxlerqU0JgL9-FPpFYFc4/view?usp=sharing">Slides</a> · <a href="https://drive.google.com/file/d/1yHvls20Z6N9QWjeP3PSOFFaONuIhueM4/view?usp=sharing">Video</a><br>
+  Models: NVIDIA parakeet_realtime_eou_120m-v1 and nemotron-speech-streaming-en-0.6b (via NVIDIA NeMo). Data: LibriSpeech.</p>
+</footer>
+</main>
+</body>
+</html>

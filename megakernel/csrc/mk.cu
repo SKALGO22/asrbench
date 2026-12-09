@@ -89,6 +89,33 @@ struct LayerParams {          // ALL fields are pointers: the host packs an int6
   const float *s_ff1_1, *s_ff1_2, *s_qkv, *s_o, *s_pw1, *s_pw2, *s_ff2_1, *s_ff2_2;
 };
 
+#ifndef MK_PE_K
+#define MK_PE_K 4352          // pre-encode output Linear input width = subsampling channels x (features / 8)
+#endif
+#define PE_K MK_PE_K
+static_assert(PE_K % 256 == 0, "pre-encode Linear width must be a multiple of 256");
+// activation tile floats in shared memory: room for the pre-encode Linear input when rows <= 4
+#define XS_FLOATS(TT) ((TT) * (((TT) <= 4 && PE_K > DFF) ? PE_K : DFF))
+
+// NeMo dw_striding ConvSubsampling (causal, three stride-2 stages) + output Linear, run inside the kernel (v10):
+//   mel [Tin, F] -> conv3x3 s2 (1->C) + ReLU -> a0 [C,T1,F1] -> depthwise 3x3 s2 -> a1 [C,T2,F2]
+//   -> pointwise CxC + ReLU -> a2 -> depthwise 3x3 s2 (kept frames only) -> a3 [C,TK,F3]
+//   -> pointwise CxC + ReLU -> a4 [TK, C*F3] -> Linear (C*F3 -> D) (x xscale) -> layer input
+// Causal padding: 2 before, 1 after, on both time and frequency (CausalConv2D).
+struct PreParams {
+  const float *w0, *b0;       // [C, 9], [C]
+  const float *w1, *b1;       // [C, 9], [C]  depthwise
+  const float *p1, *pb1;      // [C, C], [C]  pointwise
+  const float *w2, *b2;
+  const float *p2, *pb2;
+  const void *w_out;          // [D, C*F3] FP16
+  const float *b_out;         // [D]
+  float *mel, *a0, *a1, *a2, *a3, *a4;   // device scratch (x B streams)
+  int C, Tin, F, T1, F1, T2, F2, T3, F3, drop;
+  float xscale;
+  int pad_;
+};
+
 struct MKArgs {
   const LayerParams* layers;
   const float* x_in;          // [B*Tq, D]
@@ -123,6 +150,7 @@ struct MKArgs {
   int pad_;
   int* stream_heads;          // [B] per-stream ring heads, or nullptr: every stream uses ring_head[0]
   const int* stream_cache_len;// [B] per-stream valid cache lengths, or nullptr: every stream uses cache_len
+  const PreParams* pre;       // non-null: x_in is the mel chunk [B, Tin, F] and pre-encode runs in the kernel
 };
 
 __device__ __forceinline__ unsigned long long gtimer() {
@@ -508,12 +536,115 @@ __device__ __forceinline__ void gemv_rows(const void* __restrict__ Wv, const flo
   }
 }
 
-template <int TT, int TQ, int QW>
+// causal 3x3 stride-2 convolution of one input plane [H][W] at output (t, f)
+__device__ __forceinline__ float cconv3(const float* in, int H, int W, const float* w9, int t, int f) {
+  float acc = 0.f;
+#pragma unroll
+  for (int i = 0; i < 3; ++i) {
+    const int r = 2 * t + i - 2;
+    if (r < 0 || r >= H) continue;
+#pragma unroll
+    for (int j = 0; j < 3; ++j) {
+      const int c = 2 * f + j - 2;
+      if (c >= 0 && c < W) acc += w9[i * 3 + j] * in[r * W + c];
+    }
+  }
+  return acc;
+}
+
+// pointwise CxC conv + bias + ReLU over P positions per stream. Work item = (stream, 4 output channels); the 4
+// weight rows go to shared memory (wsh, 4*C floats), threads run over positions. stage_in: copy the stream's input
+// [C][P] to shared memory first (xsh). out_tr: write [b][pos / F3][co * F3 + pos % F3] (the Linear's input layout)
+// instead of [b][co][pos].
+__device__ void pe_pointwise(const float* in, const float* W, const float* bias, float* out, int C, int P, int B,
+                             bool stage_in, int out_tr_F3, float* wsh, float* xsh) {
+  const int groups = C / 4;
+  for (int it = blockIdx.x; it < B * groups; it += gridDim.x) {
+    const int b = it / groups, co0 = (it - b * groups) * 4;
+    const float* src = in + (size_t)b * C * P;
+    __syncthreads();
+    for (int k = threadIdx.x; k < 4 * C; k += blockDim.x) wsh[k] = W[(size_t)(co0 + k / C) * C + (k % C)];
+    if (stage_in)
+      for (int k = threadIdx.x; k < C * P; k += blockDim.x) xsh[k] = src[k];
+    __syncthreads();
+    const float* x = stage_in ? xsh : src;
+    for (int pos = threadIdx.x; pos < P; pos += blockDim.x) {
+      float acc0 = bias[co0], acc1 = bias[co0 + 1], acc2 = bias[co0 + 2], acc3 = bias[co0 + 3];
+#pragma unroll 8
+      for (int ci = 0; ci < C; ++ci) {
+        const float v = x[(size_t)ci * P + pos];
+        acc0 += wsh[ci] * v; acc1 += wsh[C + ci] * v; acc2 += wsh[2 * C + ci] * v; acc3 += wsh[3 * C + ci] * v;
+      }
+      const float r[4] = {fmaxf(acc0, 0.f), fmaxf(acc1, 0.f), fmaxf(acc2, 0.f), fmaxf(acc3, 0.f)};
+#pragma unroll
+      for (int k = 0; k < 4; ++k) {
+        const int co = co0 + k;
+        if (out_tr_F3) {
+          const int tk = pos / out_tr_F3, f = pos - tk * out_tr_F3;
+          out[((size_t)b * (P / out_tr_F3) + tk) * C * out_tr_F3 + co * out_tr_F3 + f] = r[k];
+        } else {
+          out[((size_t)b * C + co) * P + pos] = r[k];
+        }
+      }
+    }
+  }
+}
+
+// Pre-encode for all B streams; ends with the layer input in a.resid0 (rows b * TQ + frame). 5 grid barriers.
+template <int TT, int TQ>
+__device__ void pre_encode_stages(const MKArgs& a, float* xs, float* red, float* wsh, int gtid, int nthreads,
+                                  int gwarp, int nwarps, int lane) {
+  cg::grid_group grid = cg::this_grid();
+  const PreParams& p = *a.pre;
+  constexpr int B = TT / TQ;
+  const int C = p.C;
+  {                                                   // P1: conv 1 -> C + ReLU
+    const int plane = p.T1 * p.F1, total = B * C * plane;
+    for (int i = gtid; i < total; i += nthreads) {
+      const int b = i / (C * plane), r = i - b * C * plane, c = r / plane, q = r - c * plane, t = q / p.F1, f = q - t * p.F1;
+      const float v = p.b0[c] + cconv3(p.mel + (size_t)b * p.Tin * p.F, p.Tin, p.F, p.w0 + c * 9, t, f);
+      p.a0[i] = fmaxf(v, 0.f);
+    }
+  }
+  grid.sync();
+  {                                                   // P2: depthwise 3x3 s2
+    const int plane = p.T2 * p.F2, total = B * C * plane, in_plane = p.T1 * p.F1;
+    for (int i = gtid; i < total; i += nthreads) {
+      const int bc = i / plane, q = i - bc * plane, t = q / p.F2, f = q - t * p.F2, c = bc % C;
+      p.a1[i] = p.b1[c] + cconv3(p.a0 + (size_t)bc * in_plane, p.T1, p.F1, p.w1 + c * 9, t, f);
+    }
+  }
+  grid.sync();
+  pe_pointwise(p.a1, p.p1, p.pb1, p.a2, C, p.T2 * p.F2, B, false, 0, wsh, xs);   // P3: pointwise + ReLU
+  grid.sync();
+  {                                                   // P4: depthwise 3x3 s2, only the frames that are kept
+    const int TK = p.T3 - p.drop, plane = TK * p.F3, total = B * C * plane, in_plane = p.T2 * p.F2;
+    for (int i = gtid; i < total; i += nthreads) {
+      const int bc = i / plane, q = i - bc * plane, tk = q / p.F3, f = q - tk * p.F3, c = bc % C;
+      p.a3[i] = p.b2[c] + cconv3(p.a2 + (size_t)bc * in_plane, p.T2, p.F2, p.w2 + c * 9, p.drop + tk, f);
+    }
+  }
+  grid.sync();
+  {                                                   // P5: pointwise + ReLU -> [b][frame][c * F3 + f]
+    const int P = (p.T3 - p.drop) * p.F3;
+    pe_pointwise(p.a3, p.p2, p.pb2, p.a4, C, P, B, C * P <= XS_FLOATS(TT), p.F3, wsh, xs);
+  }
+  grid.sync();
+  // P6: output Linear (C*F3 -> D) for every kept frame of every stream, FP16 weights, x xscale
+  block_load_k<PE_K, TT>(p.a4, nullptr, nullptr, 0.f, 0, xs, red);
+  gemv_rows<PE_K, 1, 0, TT, 0>(p.w_out, nullptr, D, xs, gwarp, nwarps, lane, false,
+    [&](int r) { Ops<1> o; o.v[0] = p.b_out[r]; return o; },
+    [&](int r, float* acc, float*, const Ops<1>& o) {
+      if (lane == 0) for (int t = 0; t < TT; ++t) a.resid0[t * D + r] = (acc[t] + o.v[0]) * p.xscale;
+    });
+}
+
+template <int TT, int TQ, int QW, bool PRE>
 __device__ __forceinline__ void mk_body(const MKArgs& a, const int cache_len) {
   cg::grid_group grid = cg::this_grid();
   extern __shared__ float smem[];
-  float* xs = smem;                           // TT*DFF floats (sized per launch)
-  float* red = xs + TT * DFF;                 // 2*TT*32 floats
+  float* xs = smem;                           // XS_FLOATS(TT) floats
+  float* red = xs + XS_FLOATS(TT);            // 2*TT*32 floats
   float* attw = red + 2 * TT * 32;            // 1024 floats attention scratch
   int* mp = reinterpret_cast<int*>(attw + 1024);   // [TT][CACHE+TQ]: pidx, or MASKED for masked keys
   constexpr int B = TT / TQ;
@@ -543,7 +674,14 @@ __device__ __forceinline__ void mk_body(const MKArgs& a, const int cache_len) {
     }
   }
   if (do_l2pf) prefetch_layer<QW>(a.layers[0], gtid, nthreads);
-  for (int i = gtid; i < T * D; i += nthreads) a.resid0[i] = a.x_in[i];
+  if constexpr (PRE && TT <= 4) {                  // x_in = mel chunk (possibly zero-copy host memory)
+    const int n = B * a.pre->Tin * a.pre->F;
+    for (int i = gtid; i < n; i += nthreads) a.pre->mel[i] = a.x_in[i];
+    grid.sync();
+    pre_encode_stages<TT, TQ>(a, xs, red, attw, gtid, nthreads, gwarp, nwarps, lane);
+  } else {
+    for (int i = gtid; i < T * D; i += nthreads) a.resid0[i] = a.x_in[i];
+  }
   grid.sync(); STAMP(1);
   float* resid = a.resid0;
   float* resid_next = a.resid1;
@@ -728,7 +866,7 @@ __device__ __forceinline__ void mk_body(const MKArgs& a, const int cache_len) {
 //   low-power wait (flag bit6): every block's thread 0 polls the relayed word with __nanosleep(poll_ns) between
 //   polls (block 0 also sleeps between PCIe polls) -> SMs mostly idle while waiting, slower wake-up
 // Host protocol: write x_in, cache_len, cmd, then seq += 1; the kernel runs the step and sets done = seq.
-template <int TT, int TQ, int QW>
+template <int TT, int TQ, int QW, bool PRE>
 __device__ void mk_persistent(const MKArgs& a) {
   cg::grid_group grid = cg::this_grid();
   volatile int* mb = a.mbox;                        // host memory: {seq, cmd, done, cache_len}
@@ -758,7 +896,7 @@ __device__ void mk_persistent(const MKArgs& a) {
     const int seq = s_cmd[0], cmd = s_cmd[1], cl = s_cmd[2];
     if (cmd == 2) break;
     last = seq;
-    mk_body<TT, TQ, QW>(a, cl);
+    mk_body<TT, TQ, QW, PRE>(a, cl);
     grid.sync();                                    // all output and state writes done
     if (blockIdx.x == 0 && threadIdx.x == 0) {
       __threadfence_system();
@@ -767,53 +905,61 @@ __device__ void mk_persistent(const MKArgs& a) {
   }
 }
 
-template <int TT, int TQ, int QW>
+template <int TT, int TQ, int QW, bool PRE>
 __device__ __forceinline__ void mk_entry(const MKArgs& a) {
-  if (a.flags & 16) mk_persistent<TT, TQ, QW>(a);
-  else mk_body<TT, TQ, QW>(a, a.cache_len);
+  if (a.flags & 16) mk_persistent<TT, TQ, QW, PRE>(a);
+  else mk_body<TT, TQ, QW, PRE>(a, a.cache_len);
 }
 
-// Kernel instantiations: (rows TT, frames per stream TQ, weight format QW)
+// Kernel instantiations: (rows TT, frames per stream TQ, weight format QW); the _p variants also run the pre-encode
+// (separate kernels, so the plain ones keep their register allocation)
 #define MKK(TT, TQ, QW) \
-  extern "C" __global__ void __launch_bounds__(256, 1) mk_kernel_##TT##_##TQ##_##QW(MKArgs a) { mk_entry<TT, TQ, QW>(a); }
+  extern "C" __global__ void __launch_bounds__(256, 1) mk_kernel_##TT##_##TQ##_##QW(MKArgs a) { mk_entry<TT, TQ, QW, false>(a); }
+#define MKKP(TT, TQ, QW) \
+  extern "C" __global__ void __launch_bounds__(256, 1) mk_kernel_##TT##_##TQ##_##QW##p(MKArgs a) { mk_entry<TT, TQ, QW, true>(a); }
 MKK(1, 1, 0)
 MKK(2, 2, 0) MKK(2, 2, 1) MKK(2, 2, 2)
 MKK(4, 2, 0) MKK(4, 2, 1) MKK(4, 2, 2)
 MKK(4, 4, 0)
+MKKP(2, 2, 0) MKKP(2, 2, 1) MKKP(2, 2, 2) MKKP(4, 2, 0)
 #if MK_TMAX >= 8
 MKK(8, 2, 0) MKK(8, 2, 1) MKK(8, 2, 2)
 #endif
 
-static const void* kernel_for(int TT, int TQ, int QW) {
-#define PICK(a_, b_, c_) if (TT == a_ && TQ == b_ && QW == c_) return (const void*)mk_kernel_##a_##_##b_##_##c_;
-  PICK(1, 1, 0)
-  PICK(2, 2, 0) PICK(2, 2, 1) PICK(2, 2, 2)
-  PICK(4, 2, 0) PICK(4, 2, 1) PICK(4, 2, 2)
-  PICK(4, 4, 0)
+struct KEntry { int TT, TQ, code; const void* fn; };     // code = QW + 8 * pre-encode
+static const KEntry KTAB[] = {
+  {1, 1, 0, (const void*)mk_kernel_1_1_0},
+  {2, 2, 0, (const void*)mk_kernel_2_2_0}, {2, 2, 1, (const void*)mk_kernel_2_2_1}, {2, 2, 2, (const void*)mk_kernel_2_2_2},
+  {4, 2, 0, (const void*)mk_kernel_4_2_0}, {4, 2, 1, (const void*)mk_kernel_4_2_1}, {4, 2, 2, (const void*)mk_kernel_4_2_2},
+  {4, 4, 0, (const void*)mk_kernel_4_4_0},
+  {2, 2, 8, (const void*)mk_kernel_2_2_0p}, {2, 2, 9, (const void*)mk_kernel_2_2_1p}, {2, 2, 10, (const void*)mk_kernel_2_2_2p},
+  {4, 2, 8, (const void*)mk_kernel_4_2_0p},
 #if MK_TMAX >= 8
-  PICK(8, 2, 0) PICK(8, 2, 1) PICK(8, 2, 2)
+  {8, 2, 0, (const void*)mk_kernel_8_2_0}, {8, 2, 1, (const void*)mk_kernel_8_2_1}, {8, 2, 2, (const void*)mk_kernel_8_2_2},
 #endif
-#undef PICK
+};
+
+static const void* kernel_for(int TT, int TQ, int code) {
+  for (const KEntry& e : KTAB)
+    if (e.TT == TT && e.TQ == TQ && e.code == code) return e.fn;
   return nullptr;
 }
 
 static int qw_of(int flags) { return (flags & 256) ? 2 : ((flags & 32) ? 1 : 0); }
 
 // ------------------------------------------------------------------------------------------- host API (ctypes)
-extern "C" int mk_smem_bytes_tt(int TT) { return (TT * DFF + 2 * TT * 32 + 1024 + TT * NKEY_PAD) * (int)sizeof(float); }
+extern "C" int mk_smem_bytes_tt(int TT) { return (XS_FLOATS(TT) + 2 * TT * 32 + 1024 + TT * NKEY_PAD) * (int)sizeof(float); }
+extern "C" int mk_pre_params_size() { return (int)sizeof(PreParams); }
 extern "C" int mk_smem_bytes(int threads) { (void)threads; return mk_smem_bytes_tt(TMAX); }
-extern "C" int mk_dims(int* out) { out[0] = D; out[1] = DFF; out[2] = NH; out[3] = KS; out[4] = CACHE; out[5] = TMAX; out[6] = QG; return 0; }
+extern "C" int mk_dims(int* out) { out[0] = D; out[1] = DFF; out[2] = NH; out[3] = KS; out[4] = CACHE; out[5] = TMAX; out[6] = QG; out[7] = PE_K; return 0; }
 
-// 0 if (TT, TQ, QW) is compiled in this library, else -1
-extern "C" int mk_has_kernel(int TT, int TQ, int QW) { return kernel_for(TT, TQ, QW) ? 0 : -1; }
+// 0 if (TT, TQ, code = QW + 8 * pre-encode) is compiled in this library, else -1
+extern "C" int mk_has_kernel(int TT, int TQ, int code) { return kernel_for(TT, TQ, code) ? 0 : -1; }
 
 extern "C" int mk_prepare(int threads) {
   (void)threads;
-  const int tts[11] = {1, 2, 2, 2, 4, 4, 4, 4, 8, 8, 8}, tqs[11] = {1, 2, 2, 2, 2, 2, 2, 4, 2, 2, 2}, qws[11] = {0, 0, 1, 2, 0, 1, 2, 0, 0, 1, 2};
-  for (int i = 0; i < 11; ++i) {
-    const void* k = kernel_for(tts[i], tqs[i], qws[i]);
-    if (!k) continue;
-    const int e = (int)cudaFuncSetAttribute(k, cudaFuncAttributeMaxDynamicSharedMemorySize, mk_smem_bytes_tt(tts[i]));
+  for (const KEntry& k : KTAB) {
+    const int e = (int)cudaFuncSetAttribute(k.fn, cudaFuncAttributeMaxDynamicSharedMemorySize, mk_smem_bytes_tt(k.TT));
     if (e) return e;
   }
   return 0;
@@ -828,7 +974,7 @@ extern "C" int mk_max_blocks_per_sm(int threads, int TT, int TQ, int QW, int* ou
 extern "C" int mk_launch(const MKArgs* args, int blocks, int threads, void* stream) {
   MKArgs local = *args;
   const int TT = local.B * local.T;
-  const void* k = kernel_for(TT, local.T, qw_of(local.flags));
+  const void* k = kernel_for(TT, local.T, qw_of(local.flags) + (local.pre ? 8 : 0));
   if (!k) return (int)cudaErrorInvalidDeviceFunction;
   void* kargs[] = {(void*)&local};
   return (int)cudaLaunchCooperativeKernel(k, dim3(blocks), dim3(threads), kargs, (size_t)mk_smem_bytes_tt(TT),
